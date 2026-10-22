@@ -107,6 +107,20 @@ def source_grounded_system_prompt(language: str, *, revision: bool = False) -> s
             if language == "en"
             else "\n提供的草稿只是候选答案。依据原始记录纠正无支持的陈述并补齐问题所需部分，再输出完整最终答案。"
         )
+    if os.environ.get("MASE_LONG_MEMORY_DATE_TAGS") == "1":
+        prompt += (
+            "\nRecord headers' days_before_question (or days_after_question for later records) are computed by code "
+            "in UTC calendar days relative to QUESTION_DATE; for days ago, elapsed time or which is earlier, "
+            "prefer these values and subtract as needed instead of counting dates yourself. "
+            "These describe the record's session date, so still resolve relative event wording such as "
+            "yesterday or last Friday against the record date. "
+            "If they conflict, explicit dates take precedence."
+            if language == "en"
+            else "\n记录头的 days_before_question（较晚记录用 days_after_question）是代码相对 QUESTION_DATE "
+            "按 UTC 日历日算好的；回答几天前、相隔多久或哪个更早时优先使用它做减法，不要自己数日期。"
+            "它表示记录所在会话的日期，事件本身若说昨天或上周五，仍须以记录日期推算。"
+            "两者冲突时以显式日期为准。"
+        )
     return prompt
 
 

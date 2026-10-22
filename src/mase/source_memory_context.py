@@ -10,6 +10,7 @@ import bisect
 import heapq
 import json
 import math
+import os
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
@@ -269,12 +270,23 @@ def _role(source: _Source, start: int, end: int) -> str:
     return "/".join(sorted(roles)) or "source"
 
 
-def _render_source(source: _Source, ranges: Sequence[tuple[int, int]]) -> str:
+def _render_source(
+    source: _Source, ranges: Sequence[tuple[int, int]], reference: datetime | None = None,
+) -> str:
     tags = [f"row={_safe_label(source.row_id)}" if source.row_id is not None else f"row_index={source.index}"]
     if source.session:
         tags.append(f"sid={_safe_label(source.session)}")
     if source.recorded_time:
         tags.append(f"date={_safe_label(source.recorded_time)}")
+    if os.environ.get("MASE_LONG_MEMORY_DATE_TAGS") == "1" and reference is not None and source.effective_time is not None:
+        effective = source.effective_time
+        days = (reference.date() - effective.date()).days
+        direction = "before" if days >= 0 else "after"
+        weekday = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[effective.weekday()]
+        tags.extend((
+            f"iso={effective:%Y-%m-%d %H:%M}", f"weekday={weekday}",
+            f"days_{direction}_question={abs(days)}",
+        ))
     if source.event_time:
         tags.append(f"event_date={_safe_label(source.event_time)}")
     if source.superseded:
@@ -339,6 +351,7 @@ def build_source_memory_context(
         [], max_chars=char_budget, max_tokens=max_tokens, token_counter=token_counter, prefix=prefix,
     )
     sources = _sources(rows)
+    reference = _date(reference_time)
     terms = _query_terms(question)
     term_set = set(terms)
     supplied = list(dict.fromkeys(priority_order or []))
@@ -354,7 +367,7 @@ def build_source_memory_context(
 
     def render(chosen: Mapping[int, Sequence[tuple[int, int]]]) -> str:
         return "\n".join(
-            [prefix] + [_render_source(sources[i], chosen[i]) for i in _ordered_indexes(sources, chosen)]
+            [prefix] + [_render_source(sources[i], chosen[i], reference) for i in _ordered_indexes(sources, chosen)]
         )
 
     def fits(chosen: Mapping[int, Sequence[tuple[int, int]]], cap: int = char_budget) -> bool:
@@ -405,7 +418,6 @@ def build_source_memory_context(
         older = bool(re.search(r"\b(initial|initially|original|originally|earliest|first)\b", question, re.I))
         dates = sorted({source.effective_time for source in sources if source.effective_time is not None})
         date_rank = {date: index / max(1, len(dates) - 1) for index, date in enumerate(dates)}
-        reference = _date(reference_time)
         quoted = [
             match.group(1).casefold() for match in re.finditer(r'["“]([^"”]{3,100})["”]', question)
         ]
@@ -510,7 +522,7 @@ def build_source_memory_context(
 
         group_cache = {chunk.index: group(chunk) for chunk in candidates}
         costs = {
-            chunk.index: max(200, len(_render_source(sources[chunk.source], group_cache[chunk.index][chunk.source])))
+            chunk.index: max(200, len(_render_source(sources[chunk.source], group_cache[chunk.index][chunk.source], reference)))
             for chunk in candidates
         }
 
@@ -609,7 +621,7 @@ def build_source_memory_context(
 
     ordered = _ordered_indexes(sources, selected)
     blocks = [
-        ContextBlock(sources[index].key, _render_source(sources[index], selected[index]), order=position)
+        ContextBlock(sources[index].key, _render_source(sources[index], selected[index], reference), order=position)
         for position, index in enumerate(ordered)
     ]
     packed = pack_context_blocks(
