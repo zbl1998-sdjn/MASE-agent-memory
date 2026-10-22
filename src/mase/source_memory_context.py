@@ -19,7 +19,7 @@ from typing import Any
 
 from .context_budget import ContextBlock, pack_context_blocks
 
-_VERSION = "source-bm25-coverage-v3"
+_VERSION = "source-bm25-coverage-v4"
 _WORDS = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*", re.UNICODE)
 _ROLES = re.compile(r"(?m)^(User|Assistant):[ \t]*")
 _CJK = re.compile(r"^[\u3400-\u9fff]+$")
@@ -50,15 +50,34 @@ def _term(word: str) -> str:
     if value.endswith("'s"):
         value = value[:-2]
     if value.isascii() and value.isalpha():
-        if len(value) > 5 and value.endswith("ies"):
-            return value[:-3] + "y"
-        if len(value) > 5 and value.endswith("ing"):
-            stem = value[:-3]
-            return stem[:-1] if len(stem) > 2 and stem[-1] == stem[-2] else stem
-        if len(value) > 4 and value.endswith("ed"):
-            return value[:-2]
-        if len(value) > 3 and value.endswith("s") and not value.endswith(("ss", "us")):
-            return value[:-1]
+        # Unicode casefold can produce ASCII (e.g. Straße); retain that path.
+        if not word.replace("’", "'").isascii():
+            if len(value) > 5 and value.endswith("ies"):
+                return value[:-3] + "y"
+            if len(value) > 5 and value.endswith("ing"):
+                stem = value[:-3]
+                return stem[:-1] if len(stem) > 2 and stem[-1] == stem[-2] else stem
+            if len(value) > 4 and value.endswith("ed"):
+                return value[:-2]
+            if len(value) > 3 and value.endswith("s") and not value.endswith(("ss", "us")):
+                return value[:-1]
+            return value
+        short_stem = r"[^aeiou]*[aeiou][^aeiouwxy]"
+        if len(value) > 5 and value.endswith(("ies", "ied")):
+            value = value[:-3] + "y"
+        elif (len(value) > 5 and value.endswith("ing")) or (len(value) > 4 and value.endswith("ed")):
+            value = value[:-3] if value.endswith("ing") else value[:-2]
+            if len(value) > 2 and value[-1] == value[-2] and value[-1] not in "lsz":
+                value = value[:-1]
+            elif re.fullmatch(short_stem, value):
+                value += "e"
+        elif len(value) > 3 and value.endswith("s") and not value.endswith(("ss", "us", "is", "ws")):
+            value = value[:-1]
+        # Use a stem rather than guessing whether -ed/-ing removed a silent e.
+        # Apply this to base forms too, so donate/donated/donating agree.
+        if (len(value) > 3 and value.endswith("e") and value[-2] not in "aeiou"
+                and not re.fullmatch(short_stem, value[:-1])):
+            value = value[:-1]
     return value
 
 
@@ -120,6 +139,16 @@ def _date(value: Any) -> datetime | None:
                 return None
             try:
                 parsed = datetime(*(int(part) for part in match.groups()))
+                suffix = re.sub(r"^\s*\([^)]*\)", "", text[match.end():]).strip()
+                if ":" in suffix:
+                    clock = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(Z|[+-]\d{2}:?\d{2})?", suffix)
+                    if clock is None:
+                        return None
+                    hour, minute, second, offset = clock.groups()
+                    parsed = datetime.fromisoformat(
+                        f"{parsed.date().isoformat()}T{int(hour):02d}:{minute}:{second or '00'}"
+                        f"{(offset or '').replace('Z', '+00:00')}"
+                    )
             except ValueError:
                 return None
     return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
@@ -363,7 +392,7 @@ def build_source_memory_context(
         total_weight = sum(idf.values()) or 1.0
         average_length = sum(chunk.end - chunk.start for chunk in chunks) / total_chunks or 1.0
         newer = bool(re.search(r"\b(current|currently|latest|newest|recently|now|today)\b", question, re.I))
-        older = bool(re.search(r"\b(initial|initially|original|originally|earliest)\b", question, re.I))
+        older = bool(re.search(r"\b(initial|initially|original|originally|earliest|first)\b", question, re.I))
         dates = sorted({source.effective_time for source in sources if source.effective_time is not None})
         date_rank = {date: index / max(1, len(dates) - 1) for index, date in enumerate(dates)}
         reference = _date(reference_time)
@@ -469,7 +498,7 @@ def build_source_memory_context(
             fallback_sources = sorted(
                 (s for s in sources if s.text.strip()),
                 key=lambda s: (rank.get(s.row_id, len(rank) + 1), s.effective_time is None,
-                               -(s.effective_time.timestamp()) if s.effective_time else 0, s.index),
+                               (1 if older and not newer else -1) * s.effective_time.timestamp() if s.effective_time else 0, s.index),
             )
             for source in fallback_sources:
                 if rank and source.row_id not in rank:
