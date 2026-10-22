@@ -132,3 +132,121 @@ def test_same_day_temporal_weights_use_clock(word, favored):
                                   max_session_halo_per_session=0, diagnostics=diagnostics)
     scores = {span["row_id"]: span["score"] for span in diagnostics["selected_spans"]}
     assert scores[favored] > scores[3 - favored]
+
+
+@pytest.mark.parametrize("forms", [
+    ("show", "shows", "showed", "showing"),
+    ("view", "views", "viewed", "viewing"),
+    ("follow", "follows", "followed", "following"),
+    ("know", "knows", "knowed", "knowing"),
+    ("row", "rows", "rowed", "rowing"),
+    ("grow", "grows", "growed", "growing"),
+    ("allow", "allows", "allowed", "allowing"),
+    ("review", "reviews", "reviewed", "reviewing"),
+    ("flow", "flows", "flowed", "flowing"),
+    ("draw", "draws", "drawed", "drawing"),
+    ("add", "adds", "added", "adding"),
+    ("agree", "agrees", "agreed", "agreeing"),
+    ("free", "frees", "freed", "freeing"),
+    ("make", "makes", "maked", "making"),
+    ("move", "moves", "moved", "moving"),
+    ("donate", "donates", "donated", "donating"),
+    ("visit", "visits", "visited", "visiting"),
+    ("study", "studies", "studied", "studying"),
+    ("stop", "stops", "stopped", "stopping"),
+    ("run", "runs", "runned", "running"),
+    ("odd", "odds", "odded", "odding"),
+    ("egg", "eggs", "egged", "egging"),
+    ("ebb", "ebbs", "ebbed", "ebbing"),
+    ("staff", "staffs", "staffed", "staffing"),
+    ("stuff", "stuffs", "stuffed", "stuffing"),
+])
+def test_r4_suffix_families_remain_unified(forms):
+    # Synthetic regular past forms exercise suffix rules, not an irregular lexicon.
+    assert len({m._term(form) for form in forms}) == 1
+    assert all(m._query_terms(form) == m._query_terms(forms[0]) for form in forms)
+
+
+@pytest.mark.parametrize("left,right", [
+    ("news", "new"), ("this", "thi"), ("plane", "plan"), ("bus", "bu"),
+    ("off", "of"), ("inn", "in"), ("all", "al"), ("fuss", "fus"), ("fizz", "fiz"),
+])
+def test_r4_protected_base_forms_remain_distinct(left, right):
+    assert m._term(left) != m._term(right)
+
+
+def test_compact_span_is_retried_with_final_budget():
+    text = "User: The quartz invoice details follow. " + "description " * 100
+    text = text[:850] + " The amount paid is 137 credits. " + text[850:]
+    text += " Further ordinary discussion." * 100
+    out = m.build_source_memory_context(
+        "What is the amount for the quartz invoice?", [{"id": 1, "content": text}],
+        char_budget=1600, max_session_halo_per_session=0,
+    )
+    assert "137" in out
+    assert len(out) <= 1600
+
+
+def test_compact_span_stays_compact_when_final_budget_is_insufficient():
+    text = "User: The quartz invoice details follow. " + "description " * 100
+    text = text[:850] + " The amount paid is 137 credits. " + text[850:]
+    text += " Further ordinary discussion." * 100
+    diagnostics = {}
+    out = m.build_source_memory_context(
+        "What is the amount for the quartz invoice?", [{"id": 1, "content": text}],
+        char_budget=1000, max_session_halo_per_session=0, diagnostics=diagnostics,
+    )
+    assert "quartz invoice details" in out
+    assert "137" not in out
+    assert len(out) <= 1000
+    assert diagnostics["selected_spans"][0]["end"] < 850
+
+
+def test_compaction_preserves_negation_scope():
+    text = "User: It is not true that " + "the reviewed application requires another extensive review, " * 6
+    text += "the quartz permit is approved. " + "Additional discussion. " * 100
+    out = m.build_source_memory_context(
+        "Is the quartz permit approved?", [{"id": 1, "content": text}], char_budget=1000,
+    )
+    assert "quartz permit is approved" not in out or "not true that" in out
+
+
+def test_compaction_without_negation_keeps_existing_window():
+    text = ("User: The quartz permit is approved; " + "ordinary details " * 30)[:335] + ". "
+    text += "Additional discussion. " * 100
+    diagnostics = {}
+    out = m.build_source_memory_context(
+        "Is the quartz permit approved?", [{"id": 1, "content": text}], char_budget=1000,
+        max_session_halo_per_session=0, diagnostics=diagnostics,
+    )
+    assert "quartz permit is approved" in out
+    assert [(span["start"], span["end"]) for span in diagnostics["selected_spans"]] == [(0, 336)]
+
+
+@pytest.mark.parametrize("singular,plural", [
+    ("taxi", "taxis"), ("ski", "skis"), ("emoji", "emojis"),
+    ("biryani", "biryanis"), ("mathri", "mathris"), ("jutti", "juttis"),
+    ("sti", "stis"),
+])
+def test_final_i_nouns_keep_their_regular_plural(singular, plural):
+    assert m._term(singular) == m._term(plural)
+
+
+@pytest.mark.parametrize("word", ["his", "this", "analysis", "basis", "axis", "iris", "tennis", "status"])
+def test_singular_s_endings_are_protected(word):
+    assert m._term(word) != m._term(word[:-1])
+
+
+def test_compaction_omits_a_sentence_that_cannot_fit_whole():
+    text = "User: It is not true that " + "the reviewed application requires another extensive review, " * 20
+    text += "the quartz permit is approved. " + "Additional discussion. " * 100
+    out = m.build_source_memory_context(
+        "Is the quartz permit approved?", [{"id": 1, "content": text}], char_budget=1000,
+        max_session_halo_per_session=0,
+    )
+    assert "quartz permit is approved" not in out
+
+
+@pytest.mark.parametrize("word", ["Paris", "dais", "ibis", "aegis", "mantis", "cannabis"])
+def test_other_singular_is_words_keep_the_suffix_guard(word):
+    assert m._term(word) != m._term(word[:-1])

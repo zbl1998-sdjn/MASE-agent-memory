@@ -66,12 +66,22 @@ def _term(word: str) -> str:
         if len(value) > 5 and value.endswith(("ies", "ied")):
             value = value[:-3] + "y"
         elif (len(value) > 5 and value.endswith("ing")) or (len(value) > 4 and value.endswith("ed")):
-            value = value[:-3] if value.endswith("ing") else value[:-2]
-            if len(value) > 2 and value[-1] == value[-2] and value[-1] not in "lsz":
+            value = value[:-3] if value.endswith("ing") else value[:-1] if value.endswith("eed") else value[:-2]
+            if len(value) > 2 and value[-1] == value[-2] and value[-1] not in "aeiouflsz":
                 value = value[:-1]
             elif re.fullmatch(short_stem, value):
                 value += "e"
-        elif len(value) > 3 and value.endswith("s") and not value.endswith(("ss", "us", "is", "ws")):
+        elif (len(value) > 3 and value.endswith("s")
+              and value not in {"news"} and not value.endswith(("ss", "us"))
+              and (not value.endswith("is") or value[:-1] in {
+                  "taxi", "ski", "emoji", "biryani", "mathri", "jutti", "sti",
+              })):
+            # Retain the singular -is guard, with explicit regular final-i
+            # plural exceptions rather than unprotecting names such as Paris.
+            value = value[:-1]
+        # These base forms retain the same stem as their doubled inflections.
+        # Do not deduplicate vowels or f/n/l/s/z in uninflected words.
+        if value.endswith(("dd", "gg", "bb")):
             value = value[:-1]
         # Use a stem rather than guessing whether -ed/-ing removed a silent e.
         # Apply this to base forms too, so donate/donated/donating agree.
@@ -435,10 +445,44 @@ def build_source_memory_context(
         session_counts: Counter = Counter()
         row_counts: Counter = Counter()
         covered: set[str] = set()
+        counted_chunk_ids: set[int] = set()
+        sentence_boundaries: dict[int, list[int]] = {}
+
+        def compact_span(source: _Source, lo: int, hi: int, anchor=None):
+            if source.index not in sentence_boundaries:
+                sentence_boundaries[source.index] = sorted({
+                    0, len(source.text),
+                    *(match.end() for match in re.finditer(r"[.!?](?=\s|$)|[。！？]", source.text)),
+                    *(edge for start, end, _ in source.roles for edge in (start, end)),
+                })
+            boundaries = sentence_boundaries[source.index]
+            left = bisect.bisect_right(boundaries, lo) - 1
+            right = bisect.bisect_left(boundaries, hi)
+            # Preserve ordinary windows; real sources can contain very long,
+            # unpunctuated text. Align only where clipping can change scope.
+            sentence = source.text[boundaries[left]:boundaries[right]]
+            if not re.search(
+                r"\b(?:not|no|never|neither|nor|without|unless|if|cannot)\b|n['’]t\b|[不未无非]",
+                sentence, re.I,
+            ):
+                return lo, hi
+            if boundaries[right] - boundaries[left] <= 600:
+                return boundaries[left], boundaries[right]
+            if anchor is not None:
+                first = bisect.bisect_right(boundaries, anchor[0]) - 1
+                last = bisect.bisect_left(boundaries, anchor[1])
+                if boundaries[last] - boundaries[first] <= 600:
+                    return boundaries[first], boundaries[last]
+            # Keep only complete sentences inside the window. In particular,
+            # never detach an assertion from a long sentence's negation.
+            lo = boundaries[bisect.bisect_left(boundaries, lo)]
+            hi = boundaries[bisect.bisect_right(boundaries, hi) - 1]
+            return (lo, hi) if lo < hi else None
 
         def group(chunk: _Chunk, compact: bool = False):
             source = sources[chunk.source]
             lo, hi = chunk.start, chunk.end
+            anchor = None
             if compact and hi - lo > 600:
                 hits = [hit for hit in source.hits if lo <= hit[0] and hit[1] <= hi]
                 if hits:
@@ -457,7 +501,12 @@ def build_source_memory_context(
                         spans.append((peer.start, min(peer.end, peer.start + (600 if compact else chunk_chars))))
                     else:
                         spans.append((start, min(end, start + (600 if compact else 2200))))
-            return {chunk.source: _merge(spans)}
+            if compact:
+                spans = [
+                    aligned for index, (start, end) in enumerate(spans)
+                    if (aligned := compact_span(source, start, end, anchor if index == 0 else None)) is not None
+                ]
+            return {chunk.source: _merge(spans)} if spans else {}
 
         group_cache = {chunk.index: group(chunk) for chunk in candidates}
         costs = {
@@ -479,16 +528,22 @@ def build_source_memory_context(
                 if proposal == selected:
                     selected_chunk_ids.add(chunk.index)
                     continue
-                if not fits(proposal, cap):
+                full = fits(proposal, cap)
+                if not full:
                     proposal = extend(selected, group(chunk, compact=True))
                 if not fits(proposal, cap):
                     omitted.append({"key": f"chunk:{chunk.index}", "reason": "evidence_budget"})
                     continue
+                if proposal == selected:
+                    continue
                 selected = proposal
-                selected_chunk_ids.add(chunk.index)
-                covered.update(chunk.counts)
-                session_counts[sources[chunk.source].session_key] += 1
-                row_counts[chunk.source] += 1
+                if full:
+                    selected_chunk_ids.add(chunk.index)
+                if chunk.index not in counted_chunk_ids:
+                    counted_chunk_ids.add(chunk.index)
+                    covered.update(chunk.counts)
+                    session_counts[sources[chunk.source].session_key] += 1
+                    row_counts[chunk.source] += 1
                 score_by_source[chunk.source] = max(score_by_source.get(chunk.source, 0.0), chunk.score)
 
         core_cap = max(len(prefix), int(char_budget * 0.82))
