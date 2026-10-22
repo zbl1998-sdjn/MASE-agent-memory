@@ -10,7 +10,7 @@
 
 1. **早上 2 小时**：读源码（只看本计划指定的文件和行号）
 2. **下午 2 小时**：跑实验（跑 example、改 env 变量、看结果）
-3. **晚上 1-2 小时**：背话术（用 `INTERVIEW_CHEATSHEET.md` 自测）
+3. **晚上 1-2 小时**：背话术（用 [CODE_MAP.md](../../../CODE_MAP.md) 自测）
 
 **绝不做的事**：
 - 不读完整文件（只看关键函数）
@@ -37,8 +37,8 @@
 - [ ] 执行 `.schema`，拍照/截图保存
 
 ### 晚上：背话术（1h）
-- [ ] 背熟 `INTERVIEW_CHEATSHEET.md` 第 1 题："为什么不用向量数据库？"
-- [ ] 背熟 `INTERVIEW_CHEATSHEET.md` 第 9 题："你怎么保证没刷榜？"
+- [ ] 参考 [CODE_MAP.md](../../../CODE_MAP.md) 复习："为什么不用向量数据库？"
+- [ ] 参考 [CODE_MAP.md](../../../CODE_MAP.md) 复习："你怎么保证没刷榜？"
 
 ---
 
@@ -59,7 +59,7 @@
 - [ ] 打开 `mase_tools/memory/db_core.py`，搜 `upsert_entity_fact` 的 SQL 实现
 
 ### 晚上：背话术（1h）
-- [ ] 背熟 `INTERVIEW_CHEATSHEET.md` 第 2 题："冲突事实怎么处理？"
+- [ ] 参考 [CODE_MAP.md](../../../CODE_MAP.md) 复习："冲突事实怎么处理？"
 - [ ] 能说出 `supersede` 和 `upsert` 的区别
 
 ---
@@ -82,7 +82,7 @@
 - [ ] 设 `MASE_ORCHESTRATOR_FAST=0`，对比路由精度
 
 ### 晚上：背话术（1h）
-- [ ] 背熟 `INTERVIEW_CHEATSHEET.md` 第 3 题："Router 为什么保留 keyword fast-path？"
+- [ ] 参考 [CODE_MAP.md](../../../CODE_MAP.md) 复习："Router 为什么保留 keyword fast-path？"
 - [ ] 能解释 `AgentState` 的 7 个键分别存什么
 
 ---
@@ -103,7 +103,7 @@
 - [ ] 打印 fact_sheet 长度：`len(fact_sheet)`，确认它远小于原始文本
 
 ### 晚上：背话术（1h）
-- [ ] 背熟 `INTERVIEW_CHEATSHEET.md` 第 4 题："256k 怎么做到 88%？"
+- [ ] 参考 [CODE_MAP.md](../../../CODE_MAP.md) 复习："256k 怎么做到 88%？"
 - [ ] 能手写公式：`score = 0.5*dense + 0.3*BM25 + 0.2*temporal`
 
 ---
@@ -125,7 +125,7 @@
 - [ ] 记录结论：哪种权重组合在你的场景下最好？
 
 ### 晚上：背话术（1h）
-- [ ] 背熟 `INTERVIEW_CHEATSHEET.md` 第 5 题："HyDE 会不会引入幻觉？"
+- [ ] 参考 [CODE_MAP.md](../../../CODE_MAP.md) 复习："HyDE 会不会引入幻觉？"
 - [ ] 能解释 safety net 的作用
 
 ---
@@ -147,8 +147,8 @@
 - [ ] 设 `MASE_ALLOW_CLOUD_MODELS=1`，观察 cloud policy 是否生效
 
 ### 晚上：背话术（1h）
-- [ ] 背熟 `INTERVIEW_CHEATSHEET.md` 第 6 题："模型挂了怎么办？"
-- [ ] 背熟 `INTERVIEW_CHEATSHEET.md` 第 7 题："84.8% 是必然还是偶然？"
+- [ ] 参考 [CODE_MAP.md](../../../CODE_MAP.md) 复习："模型挂了怎么办？"
+- [ ] 参考 [CODE_MAP.md](../../../CODE_MAP.md) 复习："84.8% 是必然还是偶然？"
 
 ---
 
@@ -179,7 +179,7 @@
 - Day 1-3：必须完整执行（理念+存储+管道）
 - Day 4：只看 planner/executor/fact_sheet，不跑 256k 实验
 - Day 5：只看 hybrid_recall.py 公式，不跑 multipass
-- Day 6-7：合并为 1 天，只背 `INTERVIEW_CHEATSHEET.md` 的 10 道题
+- Day 6-7：合并为 1 天，只复习 [CODE_MAP.md](../../../CODE_MAP.md) 的架构、检索与评测要点
 
 ---
 
@@ -193,4 +193,4 @@
 
 ---
 
-> **Kimi 备注**：本计划假设你每天有 4-6 小时投入。如果时间更少，建议直接跳到 Day 7 的模拟面试，用 `INTERVIEW_CHEATSHEET.md` 和 `CODE_MAP.md` 临时抱佛脚。
+> **Kimi 备注**：本计划假设你每天有 4-6 小时投入。如果时间更少，建议直接跳到 Day 7 的模拟面试，用 [CODE_MAP.md](../../../CODE_MAP.md) 临时抱佛脚。

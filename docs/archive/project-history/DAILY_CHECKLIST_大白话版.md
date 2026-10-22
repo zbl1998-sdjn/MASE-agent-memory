@@ -172,7 +172,7 @@
 ## Day 7：整合 + 模拟面试（决战日）
 
 ### 上午：整合
-- [ ] 打开 `CODE_MAP_大白话版.md`，逐文件过一遍
+- [ ] 打开 [CODE_MAP.md](../../../CODE_MAP.md)，逐文件过一遍
 - [ ] 画 A4 纸时序图：Router→Notetaker→Planner→Executor（按时间顺序的流程图）
 - [ ] 确定 3 个 show off（展示/炫技）代码片段（建议：protocol.py frozen dataclass、hybrid_recall.py 三路融合、llm_judge.py 保守策略）
 
@@ -195,9 +195,9 @@
 
 | 情况 | 对策 |
 |------|------|
-| 源码读不完 | 只看 `CODE_MAP_大白话版.md` 标注的"关键行"，其他跳过 |
+| 源码读不完 | 只看 [CODE_MAP.md](../../../CODE_MAP.md) 标注的"关键行"，其他跳过 |
 | 实验跑不通 | 记录报错，查桌面学习计划的`错误手册.md`，不要卡超过 30 分钟 |
-| 话术背不熟 | 优先背 `INTERVIEW_CHEATSHEET_大白话版.md` 的 Q1/Q4/Q7/Q9，其他随缘 |
+| 话术背不熟 | 优先复习 [CODE_MAP.md](../../../CODE_MAP.md) 的架构、检索与评测要点 |
 | 时间不够 | 直接跳到 Day 7 的模拟面试，用速查卡临时突击 |
 
 ---
