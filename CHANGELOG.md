@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased] — 2026-10-23 — 准确率 R4 轮:长记忆缺陷修复 + 两项默认关闭杠杆 + 仓库瘦身(评测结果 PENDING_EXTERNAL)
+
+### Added
+- `MASE_LONG_MEMORY_DATE_TAGS=1`(默认关):长记忆来源片段头追加 `iso`/`weekday`/`days_before_question`(或 `days_after_question`),reader 提示末尾加一段使用说明;关闭时输出逐字节不变
+- `MASE_LONG_MEMORY_ABSTENTION_RETRY=1`(默认关):仅当首次输出为标准拒答句时,同一证据换"逐条列出→计算→`FINAL:`"提示二次作答一次(输出上限 ≤768);无有效 FINAL、仍拒答或异常均保留原拒答
+
+### Fixed
+- 长记忆来源上下文:查询与文档词形归一一致;LongMemEval 日期保留时分与偏移使同日会话排序正确;紧凑片段在终轮预算足够时可扩展回完整片段;紧凑窗口对齐句界以保留否定/条件前提
+- 最终 executor 答案被输出上限截断(`done_reason=length`)时重试一次(上限翻倍,≤1024),`MASE_LONG_MEMORY_LENGTH_RETRY=0` 恢复旧行为;调用日志记录 `answer_truncated`
+- multipass 查询改写清洗保留年份/数量/负号,改写与 HyDE 的临时失败不再进永久缓存,被截断的 HyDE 保留关键词
+
+### Removed
+- 56 个无入边文件(旧符号计数快照、launch-kit 发布草稿、面试/学习资料、历史 superpowers 计划与规格、一次性脚本),tracked 文件 700→644;`legacy_archive/` 保留,是否退役待用户决定
+
+### 口径说明
+- 本轮没有任何准确率结果;L1/L2 是否采用只取决于预注册的 LoCoMo holdout。分数一律称"官方提示的本地代理评分",不是官方 GPT-4o 评分。详见 `docs/ACCURACY_R4_20261022.md`
+
 ## [0.18.0] — 2026-07-12 — 治理层读路径切换起步 + 千行判定函数拆分;NoLiMa 反字面档判定层产品化;多模态表格摄入/注入防御/L2 语义验证;写入时抽取全链路首次内生跑通
 
 ### Added
