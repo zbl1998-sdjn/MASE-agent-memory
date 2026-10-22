@@ -117,11 +117,15 @@ def _cache_generation(func: Callable[..., tuple[str, ...]]) -> Any:
     @wraps(func)
     def wrapped(*args: Any, **kwargs: Any) -> tuple[str, ...]:
         try:
-            context = _generation_cache_context()
+            try:
+                context = _generation_cache_context()
+            except Exception:
+                # Missing configuration must preserve the graceful fallback.
+                return func(*args, **kwargs)
+            return cached(context, args, tuple(sorted(kwargs.items())))
         except Exception:
-            # Missing configuration must preserve the existing graceful fallback.
-            return func(*args, **kwargs)
-        return cached(context, args, tuple(sorted(kwargs.items())))
+            # lru_cache does not cache exceptions: a later call can recover.
+            return ()
 
     cache_api: Any = wrapped
     cache_api.cache_clear = cached.cache_clear
@@ -137,7 +141,7 @@ def _response_field(value: Any, name: str) -> Any:
     return getattr(value, name, None)
 
 
-def _generation_text(response: Any) -> str:
+def _generation_text(response: Any, *, drop_truncated_line: bool = True) -> str:
     """Read native Ollama message.content and legacy text-only adapters."""
     if isinstance(response, str):
         return response
@@ -145,7 +149,11 @@ def _generation_text(response: Any) -> str:
     content = _response_field(message, "content")
     if content is None:
         content = _response_field(response, "content")
-    return content if isinstance(content, str) else ""
+    text = content if isinstance(content, str) else ""
+    if drop_truncated_line and _response_field(response, "done_reason") == "length":
+        # The final line may be incomplete; a single truncated line yields no query.
+        text = "\n".join(text.splitlines()[:-1])
+    return text
 
 
 @_cache_generation
@@ -153,33 +161,27 @@ def _generate_query_variants_cached(question: str, n: int) -> tuple[str, ...]:
     """用本地小模型生成 ``n`` 个等价改写，按问题及当前模型配置缓存。"""
     if not question or n <= 0:
         return ()
-    try:
-        from .model_interface import ModelInterface
-    except Exception:
-        return ()
+    from .model_interface import ModelInterface
     prompt = (
         f"请为下面的问题生成 {n} 个不同表述但语义等价的改写, 每行一个, 不要编号, 不要解释:\n\n"
         f"原问题: {question}"
     )
-    try:
-        mi = ModelInterface()
-        variants_mode = os.environ.get("MASE_QUERY_VARIANTS_MODE", "router").strip() or "router"
-        out = mi.chat(
-            agent_type="router",
-            messages=[{"role": "user", "content": prompt}],
-            mode=variants_mode,
-            override_system_prompt=(
-                "你负责生成等价的检索查询。保持原问题的实体、时间和约束；"
-                "只输出每行一个的改写，不输出路由 JSON，也不回答问题。"
-            ),
-        )
-        text = _generation_text(out)
-    except Exception:
-        return ()
+    mi = ModelInterface()
+    variants_mode = os.environ.get("MASE_QUERY_VARIANTS_MODE", "router").strip() or "router"
+    out = mi.chat(
+        agent_type="router",
+        messages=[{"role": "user", "content": prompt}],
+        mode=variants_mode,
+        override_system_prompt=(
+            "你负责生成等价的检索查询。保持原问题的实体、时间和约束；"
+            "只输出每行一个的改写，不输出路由 JSON，也不回答问题。"
+        ),
+    )
+    text = _generation_text(out)
     if not text:
         return ()
     lines = [
-        re.sub(r"^[\s\-\*\d\.\)、:：]+", "", ln).strip()
+        re.sub(r"^\s*(?:\d+[.)]\s+|\d+、\s*|[-*•]\s+)", "", ln).strip()
         for ln in text.splitlines()
     ]
     variants = tuple(ln for ln in lines if ln and ln != question)[:n]
@@ -191,28 +193,23 @@ def _generate_hyde_keywords_cached(question: str) -> tuple[str, ...]:
     """用小模型生成假设答案，再抽取其中的内容 token。"""
     if not question:
         return ()
-    try:
-        from .model_interface import ModelInterface
-    except Exception:
-        return ()
+    from .model_interface import ModelInterface
     prompt = (
         "假设你已经知道答案, 请用 1-2 句话直接陈述对下面问题最可能的答案 "
         "(不需要正确, 只需要包含可能涉及的关键名词与术语):\n\n问题: " + question
     )
-    try:
-        mi = ModelInterface()
-        out = mi.chat(
-            agent_type="router",
-            messages=[{"role": "user", "content": prompt}],
-            mode="router",
-            override_system_prompt=(
-                "你生成用于检索的假设文档。只输出一到两句假设答案，不输出路由 JSON。"
-                "内容仅用于寻找候选证据，不能当作已知事实。"
-            ),
-        )
-        text = _generation_text(out)
-    except Exception:
-        return ()
+    mi = ModelInterface()
+    out = mi.chat(
+        agent_type="router",
+        messages=[{"role": "user", "content": prompt}],
+        mode="router",
+        override_system_prompt=(
+            "你生成用于检索的假设文档。只输出一到两句假设答案，不输出路由 JSON。"
+            "内容仅用于寻找候选证据，不能当作已知事实。"
+        ),
+    )
+    # A cut-off hypothetical answer still carries usable keywords; keep it.
+    text = _generation_text(out, drop_truncated_line=False)
     if not text:
         return ()
     tokens: list[str] = []

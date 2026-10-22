@@ -256,6 +256,7 @@ class ModelInterface(ModelCallLedgerMixin, ModelHTTPMixin, ModelProviderMixin):
         tools: list[dict[str, Any]] | None = None,
         override_system_prompt: str | None = None,
         prompt_key: str = "system_prompt",
+        max_tokens_override: int | None = None,
     ) -> dict[str, Any]:
         """统一模型调用入口。
 
@@ -266,6 +267,16 @@ class ModelInterface(ModelCallLedgerMixin, ModelHTTPMixin, ModelProviderMixin):
         4. provider 返回后立即记录调用账本，供 trace、成本中心和审计使用。
         """
         agent_config = self.get_effective_agent_config(agent_type, mode=mode)
+        if max_tokens_override is not None:
+            agent_config["max_tokens"] = max_tokens_override
+            # Ollama options / extra_body can take precedence over max_tokens.
+            # Override only the output limit, preserving every other parameter.
+            agent_config["ollama_options"] = {
+                **agent_config.get("ollama_options", {}), "num_predict": max_tokens_override,
+            }
+            extra_options = agent_config.get("extra_body", {}).get("options")
+            if isinstance(extra_options, dict):
+                agent_config["extra_body"]["options"] = {**extra_options, "num_predict": max_tokens_override}
         provider = agent_config.get("provider", "ollama")
         model_name = agent_config["model_name"]
         _enforce_cloud_model_policy(str(provider), agent_type, mode, str(model_name))
@@ -338,4 +349,8 @@ class ModelInterface(ModelCallLedgerMixin, ModelHTTPMixin, ModelProviderMixin):
                 resolved_agent=resolved_agent,
             )
         )
+        if response.get("done_reason") is not None:
+            self.call_log[-1]["done_reason"] = response.get("done_reason")
+            if agent_type == "executor":
+                self.call_log[-1]["answer_truncated"] = response.get("done_reason") == "length"
         return response

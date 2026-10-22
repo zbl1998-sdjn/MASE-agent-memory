@@ -246,6 +246,30 @@ class EngineExecutionMixin:
         del apply_heuristic
         return self.router_agent.decide(user_question=user_question, system_prompt=system_prompt)
 
+    def _chat_executor(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        mode: str,
+        final_answer: bool = True,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """Retry a truncated final answer once with the same request and a larger limit."""
+        response = self.model_interface.chat("executor", messages=messages, mode=mode, **kwargs)
+        if (
+            not final_answer
+            or response.get("done_reason") != "length"
+            or os.environ.get("MASE_LONG_MEMORY_LENGTH_RETRY", "1").strip() == "0"
+        ):
+            return response
+        config = self.model_interface.get_effective_agent_config("executor", mode=mode)
+        options = config.get("extra_body", {}).get("options", config.get("ollama_options", {}))
+        original_limit = options.get("num_predict", config.get("max_tokens", 512))
+        return self.model_interface.chat(
+            "executor", messages=messages, mode=mode,
+            max_tokens_override=min(int(original_limit) * 2, 1024), **kwargs,
+        )
+
     def call_executor(
         self,
         user_question: str,
@@ -272,10 +296,10 @@ class EngineExecutionMixin:
         effective_collaboration = collaboration_mode or self._select_collaboration_mode(user_question, fact_sheet, mode)
         prompt = self._executor_prompt(user_question, fact_sheet, instruction_package=instruction_package)
         try:
-            response = self.model_interface.chat(
-                "executor",
+            response = self._chat_executor(
                 messages=[{"role": "user", "content": prompt}],
                 mode=mode,
+                final_answer=effective_collaboration not in {"verify", "split"},
                 **({"override_system_prompt": source_prompt} if source_only else {}),
             )
         except Exception as error:
@@ -295,10 +319,10 @@ class EngineExecutionMixin:
             # 本地小模型 deepreason 路径偶发 runner 崩溃时，降级到普通长记忆模式；
             # 只覆盖已知的 LongMemEval temporal 场景，避免吞掉真实 provider 错误。
             mode = "grounded_long_memory_english" if detect_text_language(user_question) == "en" else "grounded_long_memory"
-            response = self.model_interface.chat(
-                "executor",
+            response = self._chat_executor(
                 messages=[{"role": "user", "content": prompt}],
                 mode=mode,
+                final_answer=effective_collaboration not in {"verify", "split"},
                 **({"override_system_prompt": source_prompt} if source_only else {}),
             )
         content = str((response.get("message") or {}).get("content") or "")
@@ -310,8 +334,7 @@ class EngineExecutionMixin:
             # verifier 只复核 draft，不重新选择检索证据；这样回答仍可追溯到同一张
             # fact sheet。
             verify_mode = verify_mode_for_question(user_question)
-            verify_response = self.model_interface.chat(
-                "executor",
+            verify_response = self._chat_executor(
                 messages=[
                     {
                         "role": "user",
@@ -338,8 +361,7 @@ class EngineExecutionMixin:
             # split 让 generalizer 在 draft 基础上整理表达，主要服务多会话偏好题；
             # 最终仍走 _extract_answer 收敛为可评分答案。
             generalizer_mode = generalizer_mode_for_question(user_question)
-            final_response = self.model_interface.chat(
-                "executor",
+            final_response = self._chat_executor(
                 messages=[
                     {
                         "role": "user",
