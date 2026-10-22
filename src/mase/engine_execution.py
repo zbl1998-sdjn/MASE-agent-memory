@@ -34,8 +34,11 @@ from .models import PlannerSnapshot
 from .reasoning_engine import build_reasoning_workspace
 from .router import ROUTER_SYSTEM
 from .source_grounded_generation import (
+    extract_final_answer,
     extract_source_only_answer,
+    is_abstention_answer,
     long_memory_source_only_enabled,
+    source_grounded_retry_prompt,
     source_grounded_system_prompt,
 )
 from .topic_threads import detect_text_language
@@ -270,6 +273,52 @@ class EngineExecutionMixin:
             max_tokens_override=min(int(original_limit) * 2, 1024), **kwargs,
         )
 
+    def _retry_abstention_once(
+        self,
+        answer: str,
+        *,
+        mode: str,
+        prompt: str,
+        user_question: str,
+        fact_sheet: str,
+        source_only: bool,
+    ) -> str:
+        """Optionally retry a final refusal; preserve it on any retry failure."""
+        call_log = getattr(self.model_interface, "call_log", None)
+        status = "not_triggered"
+        if os.environ.get("MASE_LONG_MEMORY_ABSTENTION_RETRY", "0").strip() == "1" and is_abstention_answer(answer):
+            status = "kept_abstention"
+            log_length = len(call_log) if isinstance(call_log, list) else 0
+            try:
+                config = self.model_interface.get_effective_agent_config("executor", mode=mode)
+                options = config.get("extra_body", {}).get("options", config.get("ollama_options", {}))
+                original_limit = options.get("num_predict", config.get("max_tokens", 512))
+                # Bypass _chat_executor: a refusal retry must never spawn a length retry.
+                response = self.model_interface.chat(
+                    "executor", messages=[{"role": "user", "content": prompt}], mode=mode,
+                    override_system_prompt=source_grounded_retry_prompt(detect_text_language(user_question)),
+                    max_tokens_override=min(int(original_limit) * 2, 768),
+                )
+                content = str((response.get("message") or {}).get("content") or "")
+                candidate = extract_final_answer(content)
+                if candidate and not is_abstention_answer(candidate):
+                    candidate = (
+                        extract_source_only_answer(candidate) if source_only
+                        else self._extract_answer(mode, candidate, user_question, fact_sheet)
+                    )
+                    if candidate.strip() and not is_abstention_answer(candidate):
+                        answer = candidate
+                        status = "rescued"
+            except Exception as error:  # noqa: BLE001 - The optional retry cannot fail the question.
+                if isinstance(call_log, list):
+                    # ModelInterface logs successful responses only. Retain failed attempts here.
+                    if len(call_log) == log_length:
+                        call_log.append({"agent_type": "executor", "mode": mode})
+                    call_log[-1]["abstention_retry_error"] = f"{type(error).__name__}: {error}"
+        if isinstance(call_log, list) and call_log:
+            call_log[-1]["abstention_retry"] = status
+        return answer
+
     def call_executor(
         self,
         user_question: str,
@@ -352,12 +401,12 @@ class EngineExecutionMixin:
                 )} if source_only else {}),
             )
             verified_content = str((verify_response.get("message") or {}).get("content") or "").strip()
-            final_ans = (
+            draft_answer = (
                 extract_source_only_answer(verified_content or draft_answer) if source_only
                 else self._extract_answer(verify_mode, verified_content or draft_answer, user_question, fact_sheet)
             )
-            return final_ans
-        if effective_collaboration == "split":
+            mode = verify_mode
+        elif effective_collaboration == "split":
             # split 让 generalizer 在 draft 基础上整理表达，主要服务多会话偏好题；
             # 最终仍走 _extract_answer 收敛为可评分答案。
             generalizer_mode = generalizer_mode_for_question(user_question)
@@ -379,11 +428,15 @@ class EngineExecutionMixin:
                 )} if source_only else {}),
             )
             final_content = str((final_response.get("message") or {}).get("content") or "").strip()
-            return (
+            draft_answer = (
                 extract_source_only_answer(final_content or draft_answer) if source_only
                 else self._extract_answer(generalizer_mode, final_content or draft_answer, user_question, fact_sheet)
             )
-        return draft_answer
+            mode = generalizer_mode
+        return self._retry_abstention_once(
+            draft_answer, mode=mode, prompt=prompt, user_question=user_question,
+            fact_sheet=fact_sheet, source_only=source_only,
+        )
 
     def summarize_interaction(self, user_question: str, assistant_response: str) -> str:
         combined = " ".join(part.strip() for part in [user_question, assistant_response] if str(part).strip())
