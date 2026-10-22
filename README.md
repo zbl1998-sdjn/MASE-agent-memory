@@ -120,7 +120,7 @@ candidate claim
 - **Answer Claim Verifier**: a generated answer is checked sentence-by-sentence against the Evidence Pack. Sentences that repeat a stale, quarantined, or one-sided-conflicting claim are flagged inline (`revise`) or the whole answer is refused with an explicit "unknown" list instead of fabricating (`refuse`).
 - Injecting the Evidence Pack into the executor prompt is opt-in (`MASE_EVIDENCE_PACK_INJECTION=1`); it is off by default so existing benchmark behavior is unchanged until you turn it on.
 
-Design docs and acceptance evidence: `docs/superpowers/specs/2026-07-0[3-4]-mase-governance-p*.md`, `E:/MASE-runs/p{0,1,2,3}_acceptance/`.
+Retained P1 design: `docs/superpowers/specs/2026-07-04-mase-governance-p1-admission-gate-design.md`. Historical governance plans and P0/P2/P3 specs have been removed; see git history. Acceptance evidence: `E:/MASE-runs/p{0,1,2,3}_acceptance/`.
 
 ## Multimodal Ingestion
 
