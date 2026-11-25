@@ -49,6 +49,7 @@ def build_steps(level: str, governance_out_dir: str | None = None) -> list[GateS
     quick = [
         GateStep("ruff-lint", _py("-m", "ruff", "check", ".")),
         GateStep("mypy-types", _py("-m", "mypy")),
+        GateStep("release-contract", _py("scripts/check_release_contract.py")),
         GateStep("arch-imports", _py("scripts/audit_architecture_imports.py", "--strict")),
         GateStep("api-docstrings", _py("scripts/audit_public_api_docstrings.py", "--strict")),
         GateStep("anti-overfit", _py("scripts/audit_anti_overfit.py", "--strict")),

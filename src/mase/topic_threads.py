@@ -255,7 +255,7 @@ def _record_thread_context(record: dict[str, Any]) -> ThreadContext | None:
     label = str(record.get("thread_label") or "").strip() or "未命名线程"
     raw_topic_tokens = record.get("topic_tokens")
     if raw_topic_tokens is None:
-        topic_tokens = []
+        topic_tokens: list[str] = []
     elif isinstance(raw_topic_tokens, str):
         text = raw_topic_tokens.strip()
         if not text:

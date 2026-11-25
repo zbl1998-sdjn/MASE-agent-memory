@@ -35,11 +35,13 @@ JUDGE_CAP = 8
 
 @dataclass
 class StageContext:
-    """stage 运行上下文:主检索已返回行的 id 集合 + DB 定位。"""
+    """stage 上下文:已返回行、DB 定位及不可扩大的主检索范围。"""
 
     db_path: str | Path | None
     existing_ids: set[int]
     warnings: list[str] = field(default_factory=list)
+    scope_filters: dict[str, Any] = field(default_factory=dict)
+    thread_hint: str | None = None
 
 
 StageFn = Callable[[str, StageContext], list[dict[str, Any]]]
@@ -49,14 +51,31 @@ def _flag_on(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in {"1", "true", "on", "yes"}
 
 
-def _fetch_rows_by_ids(ids: list[int], db_path: str | Path | None) -> dict[int, dict[str, Any]]:
+def _fetch_rows_by_ids(
+    ids: list[int],
+    db_path: str | Path | None,
+    *,
+    scope_filters: dict[str, Any] | None = None,
+    thread_hint: str | None = None,
+    thread_id: str | None = None,
+) -> dict[int, dict[str, Any]]:
+    """Reapply scope at materialization, even if discovery returns stale IDs."""
     from mase_tools.memory.db_core import fetch_memory_rows
 
+    from .event_semantic_recall import _matches_thread_hint
+
     wanted = set(ids)
+    if not wanted:
+        return {}
+    scope = dict(scope_filters or {})
     return {
         int(row["id"]): row
-        for row in fetch_memory_rows(db_path=db_path, include_superseded=False)
-        if int(row["id"]) in wanted
+        for row in fetch_memory_rows(
+            db_path=db_path, include_superseded=False,
+            tenant_id=scope.get("tenant_id"), workspace_id=scope.get("workspace_id"),
+            visibility=scope.get("visibility"), thread_id=thread_id,
+        )
+        if int(row["id"]) in wanted and _matches_thread_hint(row, thread_hint)
     }
 
 
@@ -64,10 +83,16 @@ def _event_semantic_stage(query: str, ctx: StageContext) -> list[dict[str, Any]]
     """bge-m3 事件行语义发现(原 benchmark_notetaker 内嵌逻辑,行为不变)。"""
     from .event_semantic_recall import discover_events
 
-    discovered = discover_events(query, exclude_ids=ctx.existing_ids, db_path=ctx.db_path)
+    discovered = discover_events(
+        query, exclude_ids=ctx.existing_ids, db_path=ctx.db_path,
+        scope_filters=ctx.scope_filters, thread_hint=ctx.thread_hint,
+    )
     if not discovered:
         return []
-    by_id = _fetch_rows_by_ids([log_id for log_id, _s in discovered], ctx.db_path)
+    by_id = _fetch_rows_by_ids(
+        [log_id for log_id, _s in discovered], ctx.db_path,
+        scope_filters=ctx.scope_filters, thread_hint=ctx.thread_hint,
+    )
     extras: list[dict[str, Any]] = []
     for log_id, similarity in discovered:
         row = by_id.get(log_id)
@@ -93,11 +118,18 @@ def _llm_judge_stage(query: str, ctx: StageContext) -> list[dict[str, Any]]:
         top_n=JUDGE_COARSE_TOP_N,
         threshold=JUDGE_COARSE_THRESHOLD,
         db_path=ctx.db_path,
+        scope_filters=ctx.scope_filters,
+        thread_hint=ctx.thread_hint,
     )
     if not coarse:
         return []
-    by_id = _fetch_rows_by_ids([log_id for log_id, _s in coarse], ctx.db_path)
+    by_id = _fetch_rows_by_ids(
+        [log_id for log_id, _s in coarse], ctx.db_path,
+        scope_filters=ctx.scope_filters, thread_hint=ctx.thread_hint,
+    )
     ordered = [(log_id, by_id[log_id]) for log_id, _s in coarse if log_id in by_id]
+    if not ordered:
+        return []
     verdicts = judge_relevance_batch(
         query, [str(row["content"] or "") for _lid, row in ordered], db_path=ctx.db_path
     )
@@ -125,11 +157,16 @@ def run_supplement_stages(
     *,
     db_path: str | Path | None,
     existing_ids: set[int],
+    scope_filters: dict[str, Any] | None = None,
+    thread_hint: str | None = None,
 ) -> list[dict[str, Any]]:
-    """执行全部已启用的补充 stage,返回追加候选(默认零 stage,零行为)。"""
+    """执行已启用 stage,追加候选始终受调用方的 scope 与 thread_hint 约束。"""
     if not query:
         return []
-    ctx = StageContext(db_path=db_path, existing_ids=set(existing_ids))
+    ctx = StageContext(
+        db_path=db_path, existing_ids=set(existing_ids),
+        scope_filters=dict(scope_filters or {}), thread_hint=thread_hint,
+    )
     extras: list[dict[str, Any]] = []
     for name, (flag, fn) in SUPPLEMENT_STAGES.items():
         if not _flag_on(flag):

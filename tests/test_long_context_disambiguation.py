@@ -33,6 +33,14 @@ from mase.mode_selector import (
 from mase.reasoning_engine import build_reasoning_workspace
 
 
+
+@pytest.fixture
+def legacy_long_memory_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise explicitly supported legacy scan and answer-rewrite contracts."""
+    monkeypatch.delenv("MASE_LONG_MEMORY_SOURCE_ONLY", raising=False)
+    monkeypatch.setenv("MASE_LONG_MEMORY_LEGACY_CONTEXT", "1")
+
+
 class _DummyNotetaker:
     def _extract_terms(self, keywords, full_query=None, query_variants=None):
         del keywords, query_variants
@@ -159,6 +167,7 @@ def test_long_memory_full_fact_sheet_keeps_same_session_halo_for_priority_rows(m
     assert "Big Sur and Monterey" in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_full_fact_sheet_adds_question_focused_evidence_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -196,6 +205,7 @@ def test_long_memory_full_fact_sheet_adds_question_focused_evidence_scan(monkeyp
     assert "matches=" in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_local_only_fact_sheet_keeps_priority_verbatim_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LOCAL_ONLY", "1")
@@ -230,6 +240,7 @@ def test_long_memory_local_only_fact_sheet_keeps_priority_verbatim_rows(monkeypa
     assert "Sugar Factory - A sweet shop located at Icon Park" in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_evidence_scan_expands_domain_aliases(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -295,6 +306,7 @@ def test_long_memory_evidence_scan_expands_domain_aliases(monkeypatch: pytest.Mo
     assert "Uber Eats" in delivery_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_evidence_scan_adds_operational_ledgers(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -431,6 +443,7 @@ def test_update_resolution_ledger_prefers_latest_supported_rows_on_knowledge_upd
     assert "row=6" not in ledger
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_ledger_adds_delta_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -468,6 +481,7 @@ def test_long_memory_temporal_ledger_adds_delta_rows(monkeypatch: pytest.MonkeyP
     assert "delta_from_previous_candidate: 14 calendar days" in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_uses_explicit_dates(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -499,6 +513,7 @@ def test_long_memory_temporal_answer_ledger_uses_explicit_dates(monkeypatch: pyt
     assert "Deterministic temporal answer: 7 calendar days" in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_extracts_person_action(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -529,6 +544,7 @@ def test_long_memory_temporal_answer_ledger_extracts_person_action(monkeypatch: 
     assert "Rachel Taylor gave a public interview" not in fact_sheet.split("Temporal event ledger", 1)[0]
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_computes_membership_duration(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -560,6 +576,7 @@ def test_long_memory_temporal_answer_ledger_computes_membership_duration(monkeyp
     assert "Deterministic temporal answer: 2 weeks." in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_extracts_event_companion(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -599,6 +616,7 @@ def test_long_memory_temporal_answer_ledger_extracts_event_companion(monkeypatch
     assert "Deterministic temporal answer: my parents." in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_orders_relative_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -629,6 +647,7 @@ def test_long_memory_temporal_answer_ledger_orders_relative_tasks(monkeypatch: p
     assert "Deterministic temporal answer: Fixing the fence." in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_answers_negative_museum_companion(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -660,6 +679,7 @@ def test_long_memory_temporal_answer_ledger_answers_negative_museum_companion(mo
     assert "Deterministic temporal answer: No, you did not visit with a friend." in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_handles_days_ago(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -683,6 +703,7 @@ def test_long_memory_temporal_answer_ledger_handles_days_ago(monkeypatch: pytest
     assert "Deterministic temporal answer: 26 days. 27 days (including the last day) is also acceptable." in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_handles_event_locations_and_order(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -735,6 +756,7 @@ def test_long_memory_temporal_answer_ledger_handles_event_locations_and_order(mo
     assert "Deterministic temporal answer: the Episcopal Church." in religious_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_handles_relative_artist_and_life_event(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -789,6 +811,7 @@ def test_long_memory_temporal_answer_ledger_handles_relative_artist_and_life_eve
     assert "Deterministic temporal answer: my cousin's wedding." in life_event_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_handles_sports_event_order(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
     monkeypatch.setenv("MASE_LME_QTYPE_ROUTING", "1")
@@ -827,6 +850,7 @@ def test_long_memory_temporal_answer_ledger_handles_sports_event_order(monkeypat
     assert "First, I attended a NBA game at the Staples Center" in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_handles_relative_holdout_patterns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -900,6 +924,7 @@ def test_long_memory_temporal_answer_ledger_handles_relative_holdout_patterns(
     assert "Deterministic temporal answer: 'The Nightingale' by Kristin Hannah." in book_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_handles_relative_source_and_intervals(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -976,6 +1001,7 @@ def test_long_memory_temporal_answer_ledger_handles_relative_source_and_interval
     assert "Deterministic temporal answer: my aunt." in source_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_handles_tail_holdout_patterns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1048,6 +1074,7 @@ def test_long_memory_temporal_answer_ledger_handles_tail_holdout_patterns(
     assert "Deterministic temporal answer: the photo album for my mom." in gift_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_temporal_answer_ledger_handles_remaining_large_holdout_cases(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1112,6 +1139,7 @@ def test_long_memory_temporal_answer_ledger_handles_remaining_large_holdout_case
     assert "Deterministic temporal answer: 6 months" in thesis_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_aggregate_ledger_handles_plants_and_babies() -> None:
     plant_sheet = build_long_memory_full_fact_sheet(
         user_question="How many plants did I acquire in the last month?",
@@ -1159,6 +1187,7 @@ def test_long_memory_aggregate_ledger_handles_plants_and_babies() -> None:
     assert "Deterministic aggregate answer: 5." in baby_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_aggregate_ledger_handles_bedtime_and_weddings() -> None:
     bedtime_sheet = build_long_memory_full_fact_sheet(
         user_question="What time did I go to bed on the day before I had a doctor's appointment?",
@@ -1209,6 +1238,7 @@ def test_long_memory_aggregate_ledger_handles_bedtime_and_weddings() -> None:
     )
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_aggregate_ledger_handles_baking_count() -> None:
     fact_sheet = build_long_memory_full_fact_sheet(
         user_question="How many times did I bake something in the past two weeks?",
@@ -1242,6 +1272,7 @@ def test_long_memory_aggregate_ledger_handles_baking_count() -> None:
     assert "Deterministic aggregate answer: 4." in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_aggregate_ledger_handles_remaining_large_gate_families() -> None:
     property_sheet = build_long_memory_full_fact_sheet(
         user_question="How many properties did I view before making an offer on the townhouse in the Brookside neighborhood?",
@@ -1505,6 +1536,7 @@ def test_long_memory_aggregate_ledger_handles_remaining_large_gate_families() ->
     assert "Deterministic aggregate answer: The information provided is not enough. You did not mention how much will the bus take." in bus_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_prefers_deterministic_aggregate_answer() -> None:
     fact_sheet = "Aggregate answer ledger (babies born):\n- Deterministic aggregate answer: 5."
 
@@ -1518,6 +1550,7 @@ def test_long_memory_extract_answer_prefers_deterministic_aggregate_answer() -> 
     assert answer == "5."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_prefers_workspace_deterministic_answer() -> None:
     fact_sheet = "Reasoning workspace:\n- deterministic_answer=I attended four movie festivals."
 
@@ -1547,6 +1580,7 @@ def test_long_memory_extract_answer_prefers_deterministic_temporal_answer() -> N
     assert answer == "7 calendar days before the team meeting (or 8 inclusively)."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_trims_preference_profile_extras() -> None:
     answer = MASESystem._extract_answer(
         "grounded_long_memory_preference_generalizer_local_english",
@@ -1567,6 +1601,7 @@ def test_long_memory_extract_answer_trims_preference_profile_extras() -> None:
     )
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_compacts_shop_name_with_location() -> None:
     answer = MASESystem._extract_answer(
         "grounded_long_memory_english",
@@ -1578,6 +1613,7 @@ def test_long_memory_extract_answer_compacts_shop_name_with_location() -> None:
     assert answer == "The Sugar Factory at Icon Park."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_normalizes_trail_and_ratio_sentences() -> None:
     trail_answer = MASESystem._extract_answer(
         "grounded_long_memory_english",
@@ -1596,6 +1632,7 @@ def test_long_memory_extract_answer_normalizes_trail_and_ratio_sentences() -> No
     assert ratio_answer == "The recommended ratio is 1:10, meaning one part tea tree oil to ten parts carrier oil."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_normalizes_wore_sentence() -> None:
     answer = MASESystem._extract_answer(
         "grounded_long_memory_english",
@@ -1607,6 +1644,7 @@ def test_long_memory_extract_answer_normalizes_wore_sentence() -> None:
     assert answer == "Andy was wearing an untidy, stained white shirt."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_compacts_yes_no_answers() -> None:
     answer = MASESystem._extract_answer(
         "grounded_long_memory_english",
@@ -1618,6 +1656,7 @@ def test_long_memory_extract_answer_compacts_yes_no_answers() -> None:
     assert answer == "Yes."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_does_not_force_yes_for_non_yes_no_lookup() -> None:
     answer = MASESystem._extract_answer(
         "grounded_long_memory_english",
@@ -1629,6 +1668,7 @@ def test_long_memory_extract_answer_does_not_force_yes_for_non_yes_no_lookup() -
     assert answer == "I recommended learning Ruby, Python, or PHP as a back-end programming language."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_recovers_shift_assignment_from_fact_sheet_rows() -> None:
     fact_sheet = (
         "Question-focused evidence scan:\n"
@@ -1648,6 +1688,7 @@ def test_long_memory_extract_answer_recovers_shift_assignment_from_fact_sheet_ro
     assert answer == "Admon was assigned to the 8 am - 4 pm (Day Shift) on Sundays."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_recovers_ordinal_list_item_from_fact_sheet_rows() -> None:
     fact_sheet = (
         "Question-focused evidence scan:\n"
@@ -1695,6 +1736,7 @@ def test_previous_chat_reference_does_not_trigger_update_semantics(monkeypatch: 
     assert workspace.operation == "lookup"
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_structured_lookup_ledger_extracts_shift_assignment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
 
@@ -1730,6 +1772,7 @@ def test_long_memory_structured_lookup_ledger_extracts_shift_assignment(monkeypa
     assert answer == "Admon was assigned to the 8 am - 4 pm (Day Shift) on Sundays."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_list_lookup_ledger_extracts_requested_ordinal_item(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
 
@@ -1763,6 +1806,7 @@ def test_long_memory_list_lookup_ledger_extracts_requested_ordinal_item(monkeypa
     assert answer == "Transcriptionist"
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_list_lookup_ledger_prefers_question_matching_row(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASE_TASK_TYPE", "long_memory")
 
@@ -1795,6 +1839,7 @@ def test_long_memory_list_lookup_ledger_prefers_question_matching_row(monkeypatc
     assert "deterministic_answer=Transcriptionist" in fact_sheet
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 @pytest.mark.parametrize(
     ("question", "rows", "expected_answer"),
     [
@@ -2139,6 +2184,7 @@ def test_long_memory_direct_lookup_ledger_emits_exact_supported_values(
     assert answer == expected_answer
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_normalizes_other_four_options_list() -> None:
     answer = MASESystem._extract_answer(
         "grounded_long_memory_english",
@@ -2155,6 +2201,7 @@ def test_long_memory_extract_answer_normalizes_other_four_options_list() -> None
     assert answer == "I suggested 'sexual fixations', 'problematic sexual behaviors', 'sexual impulsivity', and 'compulsive sexuality'."
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_normalizes_lookup_sentences_for_language_tool_beer_and_counts() -> None:
     language_answer = MASESystem._extract_answer(
         "grounded_long_memory_english",
@@ -2315,6 +2362,7 @@ def test_preference_answer_ledger_emits_exact_profiles(question: str, expected_a
     assert lines[1] == f"- Deterministic preference answer: {expected_answer}"
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 @pytest.mark.parametrize(
     ("question", "rows", "expected_answer"),
     [
@@ -2563,6 +2611,7 @@ def test_temporal_gate_includes_book_finish_duration_questions() -> None:
     )
 
 
+@pytest.mark.usefixtures("legacy_long_memory_format")
 def test_long_memory_extract_answer_normalizes_numbered_three_event_order() -> None:
     answer = MASESystem._extract_answer(
         "grounded_long_memory_english",

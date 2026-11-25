@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -181,7 +182,7 @@ def _normalize_order_answer_phrase(phrase: str) -> str:
 
 def _best_temporal_row_for_phrase(
     phrase: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> tuple[datetime | None, int, str] | None:
     """在候选行中为某个事件短语找最匹配的日期行。"""
     target = _temporal_phrase_tokens(phrase)
@@ -212,7 +213,7 @@ def _best_temporal_row_for_phrase(
 
 def _build_generic_temporal_relative_ledger(
     user_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lowered = str(user_question or "").lower()
     if (
@@ -231,10 +232,12 @@ def _build_generic_temporal_relative_ledger(
     unit = match.group(1)
     phrase = match.group(2).strip()
     anchor = _best_temporal_row_for_phrase(phrase, selected_rows)
-    if anchor is None or anchor[0] is None:
+    if anchor is None:
         return []
 
     event_date, row_id, snippet = anchor
+    if event_date is None:
+        return []
     delta_days = max((reference_date.date() - event_date.date()).days, 0)
     if unit == "months":
         months = (reference_date.year - event_date.year) * 12 + (reference_date.month - event_date.month)
@@ -253,7 +256,7 @@ def _build_generic_temporal_relative_ledger(
 
 def _build_generic_temporal_pair_delta_ledger(
     user_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lowered = str(user_question or "").lower()
     if (
@@ -277,11 +280,13 @@ def _build_generic_temporal_pair_delta_ledger(
 
     start_anchor = _best_temporal_row_for_phrase(start_phrase, selected_rows)
     end_anchor = _best_temporal_row_for_phrase(end_phrase, selected_rows)
-    if start_anchor is None or end_anchor is None or start_anchor[0] is None or end_anchor[0] is None:
+    if start_anchor is None or end_anchor is None:
         return []
 
     start_date, start_row_id, start_snippet = start_anchor
     end_date, end_row_id, end_snippet = end_anchor
+    if start_date is None or end_date is None:
+        return []
     delta_days = max((end_date.date() - start_date.date()).days, 0)
     answer = _format_temporal_elapsed_answer(unit, delta_days, ago=False)
     return [

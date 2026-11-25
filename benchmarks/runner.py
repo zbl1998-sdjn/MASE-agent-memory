@@ -570,7 +570,20 @@ def _ingest_turns_into_mase(
             pending_user = turn
             continue
 
-        user_turn = pending_user or BenchmarkTurn(role="user", content="")
+        if (
+            pending_user is not None
+            and pending_user.session_id
+            and turn.session_id
+            and pending_user.session_id != turn.session_id
+        ):
+            # An assistant in another session cannot complete this user turn.
+            _write_turn(pending_user, "", "benchmark_history_incomplete")
+            pending_user = None
+
+        # The empty user slot carries provenance only; the text stays assistant-owned.
+        user_turn = pending_user or BenchmarkTurn(
+            role="user", content="", timestamp=turn.timestamp, session_id=turn.session_id
+        )
         _write_turn(user_turn, turn.content, "benchmark_history")
         pending_user = None
 

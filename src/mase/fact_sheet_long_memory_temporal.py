@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -88,7 +89,7 @@ from .fact_sheet_long_memory_temporal_cases import (
 
 def _build_temporal_answer_ledger(
     user_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     """为可确定计算的时间题生成 deterministic answer ledger。
 
@@ -201,7 +202,7 @@ def _build_temporal_answer_ledger(
     return lines
 
 
-def _build_temporal_event_ledger(selected_rows: list[tuple[int, int, dict[str, Any], list[str]]]) -> list[str]:
+def _build_temporal_event_ledger(selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]]) -> list[str]:
     """为事件型时间问题生成按日期排序的候选事件 ledger。"""
     event_cues = (
         "attended",

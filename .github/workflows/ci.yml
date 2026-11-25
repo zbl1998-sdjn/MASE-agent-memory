@@ -29,6 +29,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
 
+      - name: Validate release contract
+        run: python scripts/check_release_contract.py
+
       - name: Install dev tooling
         run: |
           python -m pip install --upgrade pip

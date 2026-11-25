@@ -114,24 +114,34 @@ def _parse_longmemeval_haystack_sessions(record: dict[str, Any]) -> list[Benchma
     return turns
 
 
+def _select_longmemeval_history(
+    record: dict[str, Any],
+) -> tuple[list[BenchmarkTurn], str, str | None]:
+    """Prefer complete supplied histories; retain focused-only input as labelled compatibility."""
+    history = _parse_longmemeval_haystack_sessions(record)
+    if history:
+        return history, "haystack_sessions", "haystack_sessions"
+
+    for source_field in ("full_input", "history", "focused_input"):
+        history = _parse_history_text(_stringify(record.get(source_field)))
+        if history:
+            shape = "focused_input" if source_field == "focused_input" else "full_input"
+            return history, shape, source_field
+    return [], "empty", None
+
+
 def _detect_longmemeval_history_shape(record: dict[str, Any]) -> str:
-    if record.get("focused_input"):
-        return "focused_input"
-    if record.get("full_input") or record.get("history"):
-        return "full_input"
-    if record.get("haystack_sessions"):
-        return "haystack_sessions"
-    return "empty"
+    return _select_longmemeval_history(record)[1]
+
 
 def adapt_longmemeval_record(record: dict[str, Any], benchmark_name: str) -> BenchmarkSample:
     sample_id = _stringify(record.get("custom_id") or record.get("id") or record.get("question_id") or "unknown")
     question = _stringify(record.get("question"))
-    ground_truth = _stringify(record.get("answer") or record.get("ground_truth"))
-    history_shape = _detect_longmemeval_history_shape(record)
-    history_text = _stringify(record.get("focused_input") or record.get("full_input") or record.get("history"))
-    history = _parse_history_text(history_text)
-    if not history:
-        history = _parse_longmemeval_haystack_sessions(record)
+    raw_answer = record.get("answer")
+    if raw_answer is None:
+        raw_answer = record.get("ground_truth")
+    ground_truth = _stringify(raw_answer)
+    history, history_shape, history_source_field = _select_longmemeval_history(record)
     return BenchmarkSample(
         id=sample_id,
         benchmark=benchmark_name,
@@ -146,6 +156,8 @@ def adapt_longmemeval_record(record: dict[str, Any], benchmark_name: str) -> Ben
             "question_type": record.get("question_type"),
             "question_date": record.get("question_date"),
             "history_shape": history_shape,
+            "history_source_field": history_source_field,
+            "history_is_focused": history_shape == "focused_input",
             "history_turn_count": len(history),
             "haystack_session_count": len(record.get("haystack_sessions") or []) if isinstance(record.get("haystack_sessions"), list) else 0,
         },

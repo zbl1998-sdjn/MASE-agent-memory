@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from .fact_sheet_long_memory_temporal import _normalize_order_answer_phrase
+from .source_grounded_generation import extract_source_only_answer, long_memory_source_only_enabled
 from .topic_threads import detect_text_language
 from .utils import normalize_json_text
 
@@ -67,6 +68,8 @@ def candidate_names_from_fact_sheet(fact_sheet: str) -> list[str]:
 
 
 def extract_answer(mode: str, content: str, user_question: str, fact_sheet: str = "") -> str:
+    if long_memory_source_only_enabled(mode):
+        return extract_source_only_answer(content)
     cleaned = str(content or "").strip()
     if not cleaned:
         return _fallback_answer(user_question)

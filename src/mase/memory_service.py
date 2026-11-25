@@ -161,16 +161,16 @@ class MemoryService:
         limit: int = 50,
         scope_filters: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        """按时间线读取事件，可选 thread_id 过滤。"""
-        rows = fetch_memory_rows(
+        """按时间线读取事件，在 SQL 中先应用 thread/scope，再限制结果数量。"""
+        if limit < 0:
+            raise ValueError("limit must be non-negative")
+        return fetch_memory_rows(
             limit=limit,
             chronological=True,
             include_superseded=True,
+            thread_id=thread_id,
             **self._scope(scope_filters),
         )
-        if thread_id is None:
-            return rows
-        return [row for row in rows if str(row.get("thread_id") or "") == thread_id]
 
     def recall_thread_tail(
         self,
@@ -181,9 +181,11 @@ class MemoryService:
     ) -> list[dict[str, Any]]:
         """取某线程最近 limit 条事件，按时序升序返回（对话连续性注入用）。
 
-        与 recall_timeline 不同：thread 过滤在 SQL 内、先于 LIMIT，拿到的是
-        “该线程最近 N 条”，而非“全局最早 N 条里恰好属于该线程的”。
+        两个时间线接口都在 SQL 内先过滤线程；这里取最近 N 条后反转，
+        recall_timeline 则从该线程最早的事件开始返回。
         """
+        if limit < 0:
+            raise ValueError("limit must be non-negative")
         rows = fetch_memory_rows(
             limit=limit,
             chronological=False,

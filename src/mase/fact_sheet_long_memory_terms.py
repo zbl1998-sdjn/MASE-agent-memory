@@ -138,9 +138,12 @@ def _long_memory_evidence_terms(user_question: str) -> list[str]:
     精确实体/同义短语，提升小模型场景下的可解释召回稳定性。
     """
     try:
-        from mase_tools.legacy import _build_english_search_profile
+        import mase_tools.legacy as legacy
 
-        profile = _build_english_search_profile([], full_query=user_question)
+        profile_builder = vars(legacy).get("_build_english_search_profile")
+        if not callable(profile_builder):
+            raise TypeError("Legacy English search profile helper is not callable")
+        profile = profile_builder([], full_query=user_question)
         raw_terms = [
             *(profile.get("exact_phrases") or []),
             *(profile.get("expanded_terms") or []),

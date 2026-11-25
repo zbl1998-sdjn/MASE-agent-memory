@@ -41,6 +41,7 @@ from .models import OrchestrationTrace, RouteDecision
 from .notetaker import append_markdown_log
 from .problem_classifier import build_retrieval_plan
 from .reasoning_engine import build_reasoning_workspace
+from .runtime_profiles import activate_runtime_profile_from_env
 from .topic_threads import derive_thread_context
 from .trace_recorder import build_trace_steps, record_trace_payload
 
@@ -53,6 +54,9 @@ class MASESystem(EngineNotetakerMixin, EngineExecutionMixin):
     """
 
     def __init__(self, config_path: str | Path | None = None) -> None:
+        # Profiles are opt-in.  When selected, apply their defaults before any
+        # component reads feature flags; explicit environment values still win.
+        activate_runtime_profile_from_env()
         self.config_path = resolve_config_path(config_path)
         # 启动时尽早校验配置；软问题只发事件，不中断本地 benchmark / runtime。
         # 结构化日志和指标订阅 event bus 后可以统一收集这些告警。
@@ -256,6 +260,7 @@ class MASESystem(EngineNotetakerMixin, EngineExecutionMixin):
         fact_sheet = "无相关记忆。"
         memory_heat: str | None = None
         notetaker_mode = "none"
+        context_assembly: dict[str, Any] = {}
         retrieval_plan = None
         if route.action == "search_memory":
             # 检索预算由任务类型决定，再交给 problem_classifier 做二次收敛。
@@ -275,11 +280,12 @@ class MASESystem(EngineNotetakerMixin, EngineExecutionMixin):
                 base_limit=search_limit,
             )
             search_limit = retrieval_plan.search_limit
+            search_kwargs = retrieval_plan.to_search_kwargs()
             search_results = self.notetaker_agent.search(
                 keywords or [user_question],
                 full_query=user_question,
                 limit=search_limit,
-                **retrieval_plan.to_search_kwargs(),
+                **search_kwargs,
             )
             try:
                 from .multipass_retrieval import is_enabled as _mp_enabled
@@ -293,6 +299,7 @@ class MASESystem(EngineNotetakerMixin, EngineExecutionMixin):
                         keywords or [user_question],
                         full_query=user_question,
                         limit=search_limit,
+                        search_kwargs=search_kwargs,
                     )
                     if mp_rows and len(mp_rows) >= max(1, len(search_results) // 2):
                         search_results = mp_rows
@@ -309,30 +316,31 @@ class MASESystem(EngineNotetakerMixin, EngineExecutionMixin):
                 trace_id=trace_id,
             )
             if is_long_memory():
-                # LongMemEval 类任务需要完整时间线事实表。优先命中的行只作为
-                # fact-sheet 构建时的高亮线索，不截断全量 chronological haystack。
+                # Retrieval determines selection priority; display retains chronology.
                 priority_ids = {int(r.get("id") or 0) for r in search_results if r.get("id") is not None}
                 all_rows = self.notetaker_agent.fetch_all_chronological()
-                fact_sheet = build_long_memory_full_fact_sheet(
-                    user_question=user_question,
-                    all_rows=all_rows,
-                    priority_ids=priority_ids,
-                )
+                leading_context = ""
                 notetaker_mode = "long_memory_full_haystack"
-                # hybrid 注入同样服务长记忆路径:pack(现行值/历史链)前置,
-                # 完整时间线事实表保留兜底;空 pack 零注入(无治理事实的案例
-                # 行为与基线逐字节一致)。replace 模式仍不进本分支(旧语义)。
                 if self._evidence_pack_injection_mode() == "hybrid":
                     packed = self._evidence_pack_sheet(user_question=user_question, keywords=keywords)
                     if packed is not None:
                         pack_markdown, has_substance = packed
                         if has_substance:
-                            fact_sheet = (
+                            leading_context = (
                                 pack_markdown
                                 + "\n\n---\n\n# Raw Memory Fact Sheet (fallback evidence)\n\n"
-                                + fact_sheet
                             )
                             notetaker_mode = "long_memory_hybrid_pack"
+                # The governed prefix and raw evidence share one final serialized
+                # budget; no context is appended after diagnostics are recorded.
+                fact_sheet = build_long_memory_full_fact_sheet(
+                    user_question=user_question,
+                    all_rows=all_rows,
+                    priority_ids=priority_ids,
+                    priority_order=[int(row["id"]) for row in search_results if row.get("id") is not None],
+                    diagnostics=context_assembly,
+                    leading_context=leading_context,
+                )
             else:
                 fact_sheet, notetaker_mode = self._build_fact_sheet_with_notetaker(
                     user_question=user_question,
@@ -425,6 +433,7 @@ class MASESystem(EngineNotetakerMixin, EngineExecutionMixin):
         evidence_assessment = {
             "router_observed": routed_payload,
             "notetaker_mode": notetaker_mode,
+            "context_assembly": context_assembly,
             "memory_heat": memory_heat,
             "collaboration_mode": collaboration_mode,
             "instruction_package": instruction_package,

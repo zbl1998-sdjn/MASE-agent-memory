@@ -53,7 +53,7 @@ The outcome is a repository state where the published claim is **evidence-aligne
 
 ### Secondary evidence
 
-- `DECISIONS.md`, `CHANGELOG.md`, `RELEASE_NOTES_V2.md`, `v2测试.md`
+- `DECISIONS.md`, `CHANGELOG.md`, `docs/archive/v2/RELEASE_NOTES_V2.md`, `docs/archive/v2/v2测试.md`
 - recent git history for benchmark-related claims
 - `origin/main` tree and tracked result metadata
 

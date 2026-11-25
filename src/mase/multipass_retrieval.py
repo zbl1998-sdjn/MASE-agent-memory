@@ -22,10 +22,13 @@ multipass 绝不能让召回低于 baseline。
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import threading
-from functools import lru_cache
+from collections.abc import Callable
+from functools import lru_cache, wraps
 from typing import Any
 
 _LOCK = threading.Lock()
@@ -82,13 +85,76 @@ def _load_reranker():
     return _RERANKER
 
 
-@lru_cache(maxsize=512)
+def _generation_cache_context() -> tuple[Any, ...]:
+    """Invalidate on config/mode changes without constructing a model client.
+
+    File metadata versions the configuration without reading credentials. Endpoint
+    settings are hashed so cached keys do not retain raw connection strings.
+    """
+    from .model_interface import ModelInterface, resolve_config_path
+
+    path = resolve_config_path()
+    try:
+        stat = path.stat()
+        stamp = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+    except OSError:
+        stamp = None
+    endpoint = os.environ.get("OLLAMA_HOST", "")
+    return (
+        ModelInterface, str(path), stamp,
+        os.environ.get("MASE_QUERY_VARIANTS_MODE", "router").strip() or "router",
+        os.environ.get("MASE_ALLOW_CLOUD_MODELS", "").strip().lower(),
+        hashlib.sha256(endpoint.encode("utf-8")).hexdigest(),
+    )
+
+
+def _cache_generation(func: Callable[..., tuple[str, ...]]) -> Any:
+    """Keep the existing helper API while including runtime context in its LRU."""
+    @lru_cache(maxsize=512)
+    def cached(_context: tuple[Any, ...], args: tuple[Any, ...], kwargs: tuple[Any, ...]) -> tuple[str, ...]:
+        return func(*args, **dict(kwargs))
+
+    @wraps(func)
+    def wrapped(*args: Any, **kwargs: Any) -> tuple[str, ...]:
+        try:
+            context = _generation_cache_context()
+        except Exception:
+            # Missing configuration must preserve the existing graceful fallback.
+            return func(*args, **kwargs)
+        return cached(context, args, tuple(sorted(kwargs.items())))
+
+    cache_api: Any = wrapped
+    cache_api.cache_clear = cached.cache_clear
+    cache_api.cache_info = cached.cache_info
+    return cache_api
+
+
+def _response_field(value: Any, name: str) -> Any:
+    """Read mapping-style and native provider response objects."""
+    getter = getattr(value, "get", None)
+    if callable(getter):
+        return getter(name)
+    return getattr(value, name, None)
+
+
+def _generation_text(response: Any) -> str:
+    """Read native Ollama message.content and legacy text-only adapters."""
+    if isinstance(response, str):
+        return response
+    message = _response_field(response, "message")
+    content = _response_field(message, "content")
+    if content is None:
+        content = _response_field(response, "content")
+    return content if isinstance(content, str) else ""
+
+
+@_cache_generation
 def _generate_query_variants_cached(question: str, n: int) -> tuple[str, ...]:
-    """用本地小模型生成 ``n`` 个等价改写，并按问题文本缓存。"""
+    """用本地小模型生成 ``n`` 个等价改写，按问题及当前模型配置缓存。"""
     if not question or n <= 0:
         return ()
     try:
-        from .model_interface import ModelInterface  # type: ignore
+        from .model_interface import ModelInterface
     except Exception:
         return ()
     prompt = (
@@ -99,10 +165,15 @@ def _generate_query_variants_cached(question: str, n: int) -> tuple[str, ...]:
         mi = ModelInterface()
         variants_mode = os.environ.get("MASE_QUERY_VARIANTS_MODE", "router").strip() or "router"
         out = mi.chat(
+            agent_type="router",
             messages=[{"role": "user", "content": prompt}],
             mode=variants_mode,
+            override_system_prompt=(
+                "你负责生成等价的检索查询。保持原问题的实体、时间和约束；"
+                "只输出每行一个的改写，不输出路由 JSON，也不回答问题。"
+            ),
         )
-        text = (out or {}).get("content") if isinstance(out, dict) else str(out)
+        text = _generation_text(out)
     except Exception:
         return ()
     if not text:
@@ -115,13 +186,13 @@ def _generate_query_variants_cached(question: str, n: int) -> tuple[str, ...]:
     return variants
 
 
-@lru_cache(maxsize=512)
+@_cache_generation
 def _generate_hyde_keywords_cached(question: str) -> tuple[str, ...]:
     """用小模型生成假设答案，再抽取其中的内容 token。"""
     if not question:
         return ()
     try:
-        from .model_interface import ModelInterface  # type: ignore
+        from .model_interface import ModelInterface
     except Exception:
         return ()
     prompt = (
@@ -131,10 +202,15 @@ def _generate_hyde_keywords_cached(question: str) -> tuple[str, ...]:
     try:
         mi = ModelInterface()
         out = mi.chat(
+            agent_type="router",
             messages=[{"role": "user", "content": prompt}],
             mode="router",
+            override_system_prompt=(
+                "你生成用于检索的假设文档。只输出一到两句假设答案，不输出路由 JSON。"
+                "内容仅用于寻找候选证据，不能当作已知事实。"
+            ),
         )
-        text = (out or {}).get("content") if isinstance(out, dict) else str(out)
+        text = _generation_text(out)
     except Exception:
         return ()
     if not text:
@@ -146,14 +222,37 @@ def _generate_hyde_keywords_cached(question: str) -> tuple[str, ...]:
     return tuple(tokens[:12])
 
 
+def _candidate_key(row: dict[str, Any]) -> tuple[str, ...]:
+    """Stable identity shared by pooling and the baseline-preservation guard."""
+    scope = (
+        str(row.get("_source") or "memory_log"),
+        str(row.get("tenant_id") or ""),
+        str(row.get("workspace_id") or ""),
+        str(row.get("visibility") or "private"),
+    )
+    if row.get("id") is not None:
+        return (*scope, "row", str(row["id"]))
+    if row.get("entity_key") is not None:
+        identity = {
+            key: row.get(key) for key in (
+                "category", "entity_key", "entity_value", "fact_id", "version",
+                "updated_at", "superseded_at", "source_log_id",
+            )
+        }
+        return (*scope, "fact", json.dumps(identity, sort_keys=True, ensure_ascii=False, default=str))
+    # Unknown id-less adapters still get deterministic deduplication. Ranking and
+    # explanation metadata may change between passes; evidence identity may not.
+    transient = {"score", "rerank_score", "semantic_similarity", "confidence", "retrieval_reason"}
+    identity = {key: value for key, value in row.items() if key not in transient}
+    return (*scope, "content", json.dumps(identity, sort_keys=True, ensure_ascii=False, default=str))
+
+
 def _merge_dedup(*result_lists: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """按行 id 合并去重，并保留最高分；输出按分数稳定降序。"""
-    best: dict[Any, dict[str, Any]] = {}
+    """按来源、scope 和事实版本合并去重，保留最高分及稳定降序。"""
+    best: dict[tuple[str, ...], dict[str, Any]] = {}
     for rows in result_lists:
         for row in rows or []:
-            key = row.get("id")
-            if key is None:
-                key = id(row)
+            key = _candidate_key(row)
             existing = best.get(key)
             if existing is None or float(row.get("score") or 0) > float(existing.get("score") or 0):
                 best[key] = dict(row)
@@ -206,6 +305,10 @@ def multipass_search(
 
     ``notetaker`` 必须暴露 ``search(keywords, full_query=, limit=, **kw)`` API。
     """
+    if limit < 0:
+        raise ValueError("limit must be nonnegative")
+    if limit == 0:
+        return []
     extra = dict(search_kwargs or {})
     # baseline 始终先跑，既作为召回锚点，也作为所有失败路径的兜底。
     baseline = notetaker.search(
@@ -263,14 +366,14 @@ def multipass_search(
         reranked = _rerank_cross_encoder(question, merged[:rerank_top], rerank_top)
         if reranked is not None and reranked:
             # 安全网：如果重排丢掉过多 baseline 优胜者，就合并 baseline 与 rerank。
-            baseline_ids = {r.get("id") for r in baseline[:limit]}
-            reranked_ids = {r.get("id") for r in reranked[:limit]}
+            baseline_ids = {_candidate_key(r) for r in baseline[:limit]}
+            reranked_ids = {_candidate_key(r) for r in reranked[:limit]}
             if len(baseline_ids & reranked_ids) < max(1, len(baseline_ids) // 2):
                 # 重排与 baseline 分歧过大，按半个 baseline + rerank 的顺序合并。
                 top: list[dict[str, Any]] = []
-                seen: set[Any] = set()
+                seen: set[tuple[str, ...]] = set()
                 for row in (baseline[: max(1, limit // 2)] + reranked):
-                    key = row.get("id")
+                    key = _candidate_key(row)
                     if key in seen:
                         continue
                     seen.add(key)

@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "distribution": {
+    "name": "mase-memory",
+    "version_source": "pyproject.toml:[project].version"
+  },
+  "release": {
+    "tag_prefix": "v",
+    "changelog": "CHANGELOG.md",
+    "first_unified_version": "0.19.0",
+    "historical_exception": {
+      "package_version": "0.4.0",
+      "latest_changelog_version": "0.18.0",
+      "latest_tag": "v0.18.0",
+      "reason": "Existing v0.5.0-v0.18.0 project tags advanced while the Python distribution metadata remained at 0.4.0. Preserve published history and require one version from 0.19.0 onward."
+    }
+  },
+  "frontend": {
+    "manifest": "frontend/package.json",
+    "independent": true,
+    "private": true
+  }
+}

@@ -189,7 +189,7 @@ def test_hybrid_mode_reaches_long_memory_branch(tmp_path, monkeypatch):
     _patch_engine(monkeypatch)
     _seed_fact(tmp_path, monkeypatch)
     monkeypatch.setattr(engine, "is_long_memory", lambda: True)
-    monkeypatch.setattr(engine, "build_long_memory_full_fact_sheet", lambda **kw: "long_memory_sheet")
+    monkeypatch.setattr(engine, "build_long_memory_full_fact_sheet", lambda **kw: kw.get("leading_context", "") + "long_memory_sheet")
     monkeypatch.setenv("MASE_EVIDENCE_PACK_INJECTION", "hybrid")
     log: list[dict[str, Any]] = []
     engine.MASESystem.run_with_trace(_system(log), "预算 800?", log=False)
@@ -202,7 +202,7 @@ def test_replace_mode_stays_out_of_long_memory_branch(tmp_path, monkeypatch):
     _patch_engine(monkeypatch)
     _seed_fact(tmp_path, monkeypatch)
     monkeypatch.setattr(engine, "is_long_memory", lambda: True)
-    monkeypatch.setattr(engine, "build_long_memory_full_fact_sheet", lambda **kw: "long_memory_sheet")
+    monkeypatch.setattr(engine, "build_long_memory_full_fact_sheet", lambda **kw: kw.get("leading_context", "") + "long_memory_sheet")
     monkeypatch.setenv("MASE_EVIDENCE_PACK_INJECTION", "1")
     log: list[dict[str, Any]] = []
     engine.MASESystem.run_with_trace(_system(log), "预算 800?", log=False)
@@ -214,8 +214,78 @@ def test_hybrid_long_memory_with_empty_store_is_baseline(tmp_path, monkeypatch):
     monkeypatch.delenv("MASE_MEMORY_DIR", raising=False)
     monkeypatch.setenv("MASE_DB_PATH", str(tmp_path / "empty2.db"))
     monkeypatch.setattr(engine, "is_long_memory", lambda: True)
-    monkeypatch.setattr(engine, "build_long_memory_full_fact_sheet", lambda **kw: "long_memory_sheet")
+    monkeypatch.setattr(engine, "build_long_memory_full_fact_sheet", lambda **kw: kw.get("leading_context", "") + "long_memory_sheet")
     monkeypatch.setenv("MASE_EVIDENCE_PACK_INJECTION", "hybrid")
     log: list[dict[str, Any]] = []
     engine.MASESystem.run_with_trace(_system(log), "预算 800?", log=False)
     assert log[0]["fact_sheet"] == "long_memory_sheet"  # 空库零注入=基线
+
+
+def test_hybrid_long_memory_final_budget_matches_executor_and_trace(tmp_path, monkeypatch):
+    _patch_engine(monkeypatch)
+    _seed_fact(tmp_path, monkeypatch)
+    monkeypatch.setattr(engine, "is_long_memory", lambda: True)
+    monkeypatch.setenv("MASE_EVIDENCE_PACK_INJECTION", "hybrid")
+    monkeypatch.setenv("MASE_CONTEXT_TOKEN_BUDGET", "3500")
+    log: list[dict[str, Any]] = []
+    system = _system(log)
+    system.notetaker_agent.fetch_all_chronological = lambda: [
+        {"id": n, "content": "预算 800 元，需以正式核验记录为准。" * 15}
+        for n in range(1, 8)
+    ]
+    trace = engine.MASESystem.run_with_trace(system, "预算 800?", log=False)
+    sheet = log[0]["fact_sheet"]
+    budget = trace.evidence_assessment["context_assembly"]
+    assert sheet.startswith("# Memory Evidence Pack")
+    assert len(sheet.encode("utf-8")) <= 3500
+    assert budget["used_tokens"] == len(sheet.encode("utf-8"))
+    assert budget["used_chars"] == len(sheet)
+
+
+def test_hybrid_pack_too_large_is_not_partially_injected(tmp_path, monkeypatch):
+    _patch_engine(monkeypatch)
+    _seed_fact(tmp_path, monkeypatch)
+    monkeypatch.setattr(engine, "is_long_memory", lambda: True)
+    monkeypatch.setenv("MASE_EVIDENCE_PACK_INJECTION", "hybrid")
+    monkeypatch.setenv("MASE_CONTEXT_TOKEN_BUDGET", "10")
+    log: list[dict[str, Any]] = []
+    trace = engine.MASESystem.run_with_trace(_system(log), "预算 800?", log=False)
+    assert log[0]["fact_sheet"] == ""
+    budget = trace.evidence_assessment["context_assembly"]
+    assert budget["used_tokens"] == 0
+    assert budget["leading_context_included"] is False
+
+
+def test_multipass_receives_the_initial_scope_and_retrieval_options(monkeypatch):
+    _patch_engine(monkeypatch)
+    monkeypatch.setenv("MASE_EVIDENCE_PACK_INJECTION", "off")
+    plan = FakePlan()
+    plan.use_multipass = True
+    options = {
+        "thread_hint": "deployment",
+        "scope_filters": {
+            "tenant_id": "tenant-a", "workspace_id": "ws-a",
+            "visibility": "private", "include_history": True,
+        },
+    }
+    plan.to_search_kwargs = lambda: options
+    monkeypatch.setattr(engine, "build_retrieval_plan", lambda *a, **k: plan)
+    calls = []
+    monkeypatch.setattr("mase.multipass_retrieval.is_enabled", lambda: True)
+
+    def multipass(notetaker, keywords, **kwargs):
+        calls.append(kwargs.get("search_kwargs"))
+        return [{"id": 1, "summary": "authorized deployment evidence"}]
+
+    monkeypatch.setattr("mase.multipass_retrieval.multipass_search", multipass)
+    system = _system([])
+    initial_calls = []
+
+    def initial_search(keywords, **kwargs):
+        initial_calls.append(kwargs)
+        return [{"id": 1, "summary": "authorized deployment evidence"}]
+
+    system.notetaker_agent.search = initial_search
+    engine.MASESystem.run_with_trace(system, "deployment status?", log=False)
+    assert initial_calls[0]["scope_filters"] == options["scope_filters"]
+    assert calls == [options]

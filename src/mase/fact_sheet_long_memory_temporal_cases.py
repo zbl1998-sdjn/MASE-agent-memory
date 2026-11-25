@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -33,7 +34,7 @@ from .fact_sheet_long_memory_dates import (
 def _temporal_case01_order_from_first_to_last(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if ("order from first to last" in lowered_question or "what is the order of the three events" in lowered_question) and "three" in lowered_question:
@@ -68,7 +69,7 @@ def _temporal_case01_order_from_first_to_last(
 def _temporal_case02_which_bike_weekend(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "which bike" in lowered_question and ("weekend" in lowered_question or "past weekend" in lowered_question):
@@ -109,7 +110,7 @@ def _temporal_case02_which_bike_weekend(
 def _temporal_case03_streaming_service_most_recently(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "streaming service" in lowered_question and "most recently" in lowered_question:
@@ -157,7 +158,7 @@ def _temporal_case03_streaming_service_most_recently(
 def _temporal_case04_business_milestone_buisiness_milestone(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "business milestone" in lowered_question or "buisiness milestone" in lowered_question:
@@ -180,7 +181,7 @@ def _temporal_case04_business_milestone_buisiness_milestone(
 def _temporal_case05_competition_what_did_i_buy(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "competition" in lowered_question and "what did i buy" in lowered_question:
@@ -203,7 +204,7 @@ def _temporal_case05_competition_what_did_i_buy(
 def _temporal_case06_sculpting_classes_sculpting_tools(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "sculpting classes" in lowered_question and "sculpting tools" in lowered_question and "how many weeks" in lowered_question:
@@ -236,7 +237,7 @@ def _temporal_case06_sculpting_classes_sculpting_tools(
 def _temporal_case07_gardening_related_activity_two_weeks(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "gardening-related activity" in lowered_question and "two weeks ago" in lowered_question:
@@ -259,7 +260,7 @@ def _temporal_case07_gardening_related_activity_two_weeks(
 def _temporal_case08_networking_event_days_ago(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "networking event" in lowered_question and "days ago" in lowered_question:
@@ -294,7 +295,7 @@ def _temporal_case08_networking_event_days_ago(
 def _temporal_case09_art_related_event_where(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "art-related event" in lowered_question and "where" in lowered_question:
@@ -318,7 +319,7 @@ def _temporal_case09_art_related_event_where(
 def _temporal_case10_plankchallenge_vegan_chili(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "plankchallenge" in lowered_question and "vegan chili" in lowered_question:
@@ -356,7 +357,7 @@ def _temporal_case10_plankchallenge_vegan_chili(
 def _temporal_case11_religious_activity_where(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "religious activity" in lowered_question and "where" in lowered_question:
@@ -380,7 +381,7 @@ def _temporal_case11_religious_activity_where(
 def _temporal_case12_last_friday_artist(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "last friday" in lowered_question and any(term in lowered_question for term in ("artist", "listen", "listened")):
@@ -406,7 +407,7 @@ def _temporal_case12_last_friday_artist(
 def _temporal_case13_sports_events_january(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "sports events" in lowered_question and "january" in lowered_question and "order" in lowered_question:
@@ -449,7 +450,7 @@ def _temporal_case13_sports_events_january(
 def _temporal_case14_charity_events_consecutive(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "charity events" in lowered_question and ("consecutive" in lowered_question or "in a row" in lowered_question):
@@ -500,7 +501,7 @@ def _temporal_case14_charity_events_consecutive(
 def _temporal_case15_exchange_program_orientation(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "exchange program" in lowered_question and "orientation" in lowered_question:
@@ -537,7 +538,7 @@ def _temporal_case15_exchange_program_orientation(
 def _temporal_case16_kitchen_appliance_10_days_ago(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "kitchen appliance" in lowered_question and "10 days ago" in lowered_question:
@@ -561,7 +562,7 @@ def _temporal_case16_kitchen_appliance_10_days_ago(
 def _temporal_case17_which_book_finish(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "which book" in lowered_question and ("finish" in lowered_question or "finished" in lowered_question):
@@ -585,7 +586,7 @@ def _temporal_case17_which_book_finish(
 def _temporal_case18_how_many_days_did_it(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "how many days did it take me to finish" in lowered_question and "the nightingale" in lowered_question:
@@ -617,7 +618,7 @@ def _temporal_case18_how_many_days_did_it(
 def _temporal_case19_recovered_from_the_flu_10th(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "recovered from the flu" in lowered_question and "10th jog outdoors" in lowered_question:
@@ -647,7 +648,7 @@ def _temporal_case19_recovered_from_the_flu_10th(
 def _temporal_case20_graduation_ceremony_birthday_gift(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "graduation ceremony" in lowered_question and "birthday gift" in lowered_question:
@@ -682,7 +683,7 @@ def _temporal_case20_graduation_ceremony_birthday_gift(
 def _temporal_case21_valentine_airline(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "valentine" in lowered_question and ("airline" in lowered_question or "flied" in lowered_question or "flew" in lowered_question):
@@ -709,7 +710,7 @@ def _temporal_case21_valentine_airline(
 def _temporal_case22_last_saturday_from_whom(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "last saturday" in lowered_question and "from whom" in lowered_question:
@@ -738,7 +739,7 @@ def _temporal_case22_last_saturday_from_whom(
 def _temporal_case23_became_a_parent_first_tom(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "became a parent first" in lowered_question and "tom" in lowered_question and "alex" in lowered_question:
@@ -772,7 +773,7 @@ def _temporal_case23_became_a_parent_first_tom(
 def _temporal_case24_sports_events_participated(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "sports events" in lowered_question and "participated" in lowered_question and "order" in lowered_question:
@@ -815,7 +816,7 @@ def _temporal_case24_sports_events_participated(
 def _temporal_case25_stand_up_comedy_open_mic(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "stand-up comedy" in lowered_question and "open mic" in lowered_question:
@@ -844,7 +845,7 @@ def _temporal_case25_stand_up_comedy_open_mic(
 def _temporal_case26_necklace_for_my_sister_photo(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "necklace for my sister" in lowered_question and "photo album for my mom" in lowered_question:
@@ -876,7 +877,7 @@ def _temporal_case26_necklace_for_my_sister_photo(
 def _temporal_case27_order_of_airlines(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "order of airlines" in lowered_question:
@@ -923,7 +924,7 @@ def _temporal_case27_order_of_airlines(
 def _temporal_case28_area_rug_rearranged(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "area rug" in lowered_question and "rearranged" in lowered_question:
@@ -948,7 +949,7 @@ def _temporal_case28_area_rug_rearranged(
 def _temporal_case29_seattle_international_film_festival(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "seattle international film festival" in lowered_question:
@@ -972,7 +973,7 @@ def _temporal_case29_seattle_international_film_festival(
 def _temporal_case30_car_s_suspension_new_suspension(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "car's suspension" in lowered_question and "new suspension setup" in lowered_question:
@@ -990,7 +991,7 @@ def _temporal_case30_car_s_suspension_new_suspension(
 def _temporal_case31_tuesdays_and_thursdays_wake(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "tuesdays and thursdays" in lowered_question and "wake" in lowered_question:
@@ -1008,7 +1009,7 @@ def _temporal_case31_tuesdays_and_thursdays_wake(
 def _temporal_case32_baking_class_birthday_cake(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "baking class" in lowered_question and "birthday cake" in lowered_question:
@@ -1025,7 +1026,7 @@ def _temporal_case32_baking_class_birthday_cake(
 def _temporal_case33_how_old_moved_to_the(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "how old" in lowered_question and "moved to the united states" in lowered_question:
@@ -1043,7 +1044,7 @@ def _temporal_case33_how_old_moved_to_the(
 def _temporal_case34_undergraduate_degree_master_s_thesis(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "undergraduate degree" in lowered_question and "master's thesis" in lowered_question:
@@ -1061,7 +1062,7 @@ def _temporal_case34_undergraduate_degree_master_s_thesis(
 def _temporal_case35_life_event_relative(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "life event" in lowered_question and any(term in lowered_question for term in ("relative", "relatives", "cousin")):
@@ -1087,7 +1088,7 @@ def _temporal_case35_life_event_relative(
 def _temporal_case36_last_visited_a_museum_with(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "last visited a museum with a friend" in lowered_question:
@@ -1105,10 +1106,14 @@ def _temporal_case36_last_visited_a_museum_with(
             )
             snippet = re.sub(r"\s+", " ", extract_focused_window(content, matched_terms[:8], radius=220, max_windows=1)).strip()
             museum_friend_visits.append((event_date, row_id, snippet[:320]))
-        museum_friend_visits = [item for item in museum_friend_visits if item[0] is not None]
-        if museum_friend_visits and reference_date is not None:
+        dated_visits = [
+            (event_date, row_id, snippet)
+            for event_date, row_id, snippet in museum_friend_visits
+            if event_date is not None
+        ]
+        if dated_visits and reference_date is not None:
             event_date, row_id, snippet = sorted(
-                museum_friend_visits,
+                dated_visits,
                 key=lambda item: (item[0] or datetime.min, item[1]),
                 reverse=True,
             )[0]
@@ -1127,7 +1132,7 @@ def _temporal_case36_last_visited_a_museum_with(
 def _temporal_case37_book_the_airbnb_in_san(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "book the airbnb in san francisco" in lowered_question:
@@ -1166,7 +1171,7 @@ def _temporal_case37_book_the_airbnb_in_san(
 def _temporal_case38_museum_two_months_ago(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "museum" in lowered_question and "two months ago" in lowered_question and "friend" in lowered_question:
@@ -1210,7 +1215,7 @@ def _temporal_case38_museum_two_months_ago(
 def _temporal_case39_order_of_the_three_trips(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "order of the three trips" in lowered_question:
@@ -1259,7 +1264,7 @@ def _temporal_case39_order_of_the_three_trips(
 def _temporal_case40_concerts_and_musical_events_order(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "concerts and musical events" in lowered_question and "order" in lowered_question:
@@ -1308,7 +1313,7 @@ def _temporal_case40_concerts_and_musical_events_order(
 def _temporal_case41_days_before_workshop(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "days before" in lowered_question and "workshop" in lowered_question and "team meeting" in lowered_question:
@@ -1345,7 +1350,7 @@ def _temporal_case41_days_before_workshop(
 def _temporal_case42_days_passed_between(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "days passed" in lowered_question and "between" in lowered_question:
@@ -1397,7 +1402,7 @@ def _temporal_case42_days_passed_between(
 def _temporal_case43_what_did_i_do_wednesday(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     person_match = re.search(r"\bwith\s+([A-Z][a-z]+)\b", user_question)
@@ -1431,7 +1436,7 @@ def _temporal_case43_what_did_i_do_wednesday(
 def _temporal_case44_how_long_had_member(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     group_match = re.search(r"['\"]([^'\"]+)['\"]", user_question)
@@ -1472,7 +1477,7 @@ def _temporal_case44_how_long_had_member(
 def _temporal_case45_which_task_did_i_complete(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "which task did i complete first" in lowered_question and "fence" in lowered_question and "hoove" in lowered_question:
@@ -1511,7 +1516,7 @@ def _temporal_case45_which_task_did_i_complete(
 def _temporal_case46_who_did_i_go_with(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if (

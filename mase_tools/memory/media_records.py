@@ -47,7 +47,10 @@ def register_media_asset(
             """,
             (sha256, source_uri, media_type, byte_size, page_count, tenant, workspace),
         )
-        return int(cursor.lastrowid)
+        row_id = cursor.lastrowid
+        if row_id is None:
+            raise RuntimeError("SQLite INSERT did not return a row ID")
+        return row_id
 
 
 def get_media_asset(
@@ -107,7 +110,10 @@ def record_extraction(
                 _normalize_scope_value(workspace_id),
             ),
         )
-        return int(cursor.lastrowid)
+        row_id = cursor.lastrowid
+        if row_id is None:
+            raise RuntimeError("SQLite INSERT did not return a row ID")
+        return row_id
 
 
 def find_extraction(

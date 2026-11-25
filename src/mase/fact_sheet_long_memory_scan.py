@@ -331,7 +331,7 @@ def _extract_direct_lookup_candidate_value(user_question: str, row: dict[str, An
         place = str(place_match.group(1) or "").strip() if place_match else ""
         duration_pattern = r"((?:\d+|" + "|".join(_NUMBER_WORDS) + r")\s+(?:days?|weeks?|months?|years?))"
         if place:
-            patterns = (
+            patterns: tuple[str, ...] = (
                 rf"\bin\s+{re.escape(place)}\b[^.!?]{{0,120}}?\bspent\s+{duration_pattern}",
                 rf"\bspent\s+{duration_pattern}[^.!?]{{0,120}}?\bin\s+{re.escape(place)}\b",
                 rf"\bstayed\s+in\s+{re.escape(place)}\s+for\s+{duration_pattern}",

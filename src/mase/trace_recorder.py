@@ -27,6 +27,8 @@ COMPONENT_SOURCE_FILES: dict[str, str] = {
 def _normalize(value: Any) -> Any:
     """把 dataclass / dict / list 递归转换成 JSON 可序列化结构。"""
     if is_dataclass(value):
+        if isinstance(value, type):
+            raise TypeError("asdict() should be called on dataclass instances")
         return asdict(value)
     if isinstance(value, dict):
         return {str(k): _normalize(v) for k, v in value.items()}

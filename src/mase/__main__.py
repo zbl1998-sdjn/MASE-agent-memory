@@ -13,6 +13,7 @@ from . import describe_models, mase_ask, reload_system
 from .config_schema import validate_config_path
 from .health_tracker import get_tracker
 from .metrics import get_metrics
+from .runtime_profiles import RUNTIME_PROFILES, build_capability_manifest
 from .schema_migrations import migrate as migrate_db
 from .utils import memory_root
 
@@ -64,6 +65,18 @@ def _cmd_describe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_capabilities(args: argparse.Namespace) -> int:
+    """输出运行档位解析后的能力清单与证据边界。"""
+    print(
+        json.dumps(
+            build_capability_manifest(profile=args.profile),
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
 def _cmd_ask(args: argparse.Namespace) -> int:
     """通过完整 MASE pipeline 执行一次问答。"""
     print(mase_ask(args.question, log=not args.no_log))
@@ -94,6 +107,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_describe = sub.add_parser("describe-models", help="Print resolved model bindings per agent")
     p_describe.add_argument("--config", default=None)
     p_describe.set_defaults(func=_cmd_describe)
+
+    p_capabilities = sub.add_parser("capabilities", help="Print effective capability manifest")
+    p_capabilities.add_argument("--profile", choices=sorted(RUNTIME_PROFILES), default=None)
+    p_capabilities.set_defaults(func=_cmd_capabilities)
 
     p_ask = sub.add_parser("ask", help="One-shot question through the full MASE pipeline")
     p_ask.add_argument("question")

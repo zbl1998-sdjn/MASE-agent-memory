@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from .fact_sheet_common import extract_focused_window, strip_memory_prefixes
@@ -77,7 +78,7 @@ from .fact_sheet_long_memory_numeric import (  # noqa: F401
 
 
 def _extract_before_offer_property_candidates(
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     property_specs = (
         (
@@ -156,7 +157,7 @@ def _extract_before_offer_property_candidates(
     ]
 
 
-def _build_pickup_return_ledger(selected_rows: list[tuple[int, int, dict[str, Any], list[str]]]) -> list[str]:
+def _build_pickup_return_ledger(selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]]) -> list[str]:
     candidates: list[tuple[str, int, str]] = []
     for _, row_id, row, _matched_terms in selected_rows:
         content = strip_memory_prefixes(str(row.get("content") or "").strip(), keep_user=True)
@@ -187,7 +188,7 @@ def _build_pickup_return_ledger(selected_rows: list[tuple[int, int, dict[str, An
     ]
 
 
-def _build_current_subscription_ledger(selected_rows: list[tuple[int, int, dict[str, Any], list[str]]]) -> list[str]:
+def _build_current_subscription_ledger(selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]]) -> list[str]:
     statuses: dict[str, tuple[str, int, str]] = {}
     for _, row_id, row, matched_terms in selected_rows:
         content = strip_memory_prefixes(str(row.get("content") or "").strip(), keep_user=True)
@@ -214,7 +215,7 @@ def _build_current_subscription_ledger(selected_rows: list[tuple[int, int, dict[
     return lines
 
 
-def _build_value_relation_ledger(selected_rows: list[tuple[int, int, dict[str, Any], list[str]]]) -> list[str]:
+def _build_value_relation_ledger(selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]]) -> list[str]:
     for _, row_id, row, _matched_terms in selected_rows:
         content = strip_memory_prefixes(str(row.get("content") or "").strip(), keep_user=True)
         lowered = content.lower()
@@ -231,7 +232,7 @@ def _build_value_relation_ledger(selected_rows: list[tuple[int, int, dict[str, A
 
 def _build_multi_session_aggregate_ledger(
     user_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     """构建多会话聚合 ledger。
 

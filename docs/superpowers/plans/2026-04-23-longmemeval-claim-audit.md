@@ -21,7 +21,7 @@
 - **Modify:** `docs/PUBLISH_CHECKLIST.md` — review answers / launch checklist language
 - **Modify:** `docs/HYBRID_RECALL.md` — baseline references tied to `84.8%`
 - **Modify:** `docs/ADAPTIVE_VERIFY.md` — baseline references tied to `84.8%`
-- **Modify:** `v2测试.md` — clarify that its `306 focused_input` result is a different line, not the same claim lane
+- **Modify:** `docs/archive/v2/v2测试.md` — clarify that its `306 focused_input` result is a different line, not the same claim lane
 - **Optional modify if needed by evidence:** `CHANGELOG.md` — only if claim wording/history needs a correction note
 
 ---
@@ -122,7 +122,7 @@ git commit -m "docs: add LongMemEval claim manifest"
 - Read: `README.md`
 - Read: `docs/README_en.md`
 - Read: `BENCHMARKS.md`
-- Read: `v2测试.md`
+- Read: `docs/archive/v2/v2测试.md`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -151,7 +151,7 @@ def test_longmemeval_claims_are_labeled_consistently() -> None:
     readme = _read("README.md")
     readme_en = _read("docs/README_en.md")
     benchmarks = _read("BENCHMARKS.md")
-    local_audit = _read("v2测试.md")
+    local_audit = _read("docs/archive/v2/v2测试.md")
 
     headline_token = f'{headline["score"]}%'
     headline_pair = f'({headline["pass_count"]}/{headline["sample_count"]})'
@@ -182,7 +182,7 @@ Run:
 pytest tests/test_longmemeval_claim_consistency.py -q
 ```
 
-Expected: FAIL, because current docs do not all describe the same claim lane and `v2测试.md` still leaves comparability unresolved.
+Expected: FAIL, because current docs do not all describe the same claim lane and `docs/archive/v2/v2测试.md` still leaves comparability unresolved.
 
 - [ ] **Step 3: Commit the failing test**
 
@@ -205,7 +205,7 @@ git commit -m "test: add LongMemEval claim consistency coverage"
 - Modify: `docs/PUBLISH_CHECKLIST.md`
 - Modify: `docs/HYBRID_RECALL.md`
 - Modify: `docs/ADAPTIVE_VERIFY.md`
-- Modify: `v2测试.md`
+- Modify: `docs/archive/v2/v2测试.md`
 - Read: `docs/benchmark_claims/longmemeval.json`
 
 - [ ] **Step 1: Update the README benchmark row and note**
@@ -263,7 +263,7 @@ and, where helpful, pair it with:
 61.0% official substring on iter2 full_500
 ```
 
-- [ ] **Step 4: Resolve the ambiguity in `v2测试.md`**
+- [ ] **Step 4: Resolve the ambiguity in `docs/archive/v2/v2测试.md`**
 
 Replace the unresolved sentence with an explicit non-comparability statement:
 
@@ -286,7 +286,7 @@ Expected: PASS
 Run:
 
 ```bash
-git add README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md v2测试.md
+git add README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md docs/archive/v2/v2测试.md
 git commit -m "docs: align LongMemEval claim wording"
 ```
 
@@ -333,8 +333,8 @@ Run:
 
 ```bash
 git fetch origin
-git diff -- README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md v2测试.md
-git diff origin/main -- README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md v2测试.md
+git diff -- README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md docs/archive/v2/v2测试.md
+git diff origin/main -- README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md docs/archive/v2/v2测试.md
 ```
 
 Expected: diff shows only the intended claim-alignment edits.
@@ -344,7 +344,7 @@ Expected: diff shows only the intended claim-alignment edits.
 Run:
 
 ```bash
-git add docs/benchmark_claims/longmemeval.json tests/test_longmemeval_claim_consistency.py README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md v2测试.md
+git add docs/benchmark_claims/longmemeval.json tests/test_longmemeval_claim_consistency.py README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md docs/archive/v2/v2测试.md
 git commit -m "chore: verify LongMemEval claim alignment"
 ```
 

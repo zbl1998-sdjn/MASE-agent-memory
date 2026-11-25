@@ -10,6 +10,7 @@ lines）。拆分为纯文本搬迁：body 字节与原分支一致，仅补
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from .fact_sheet_common import extract_focused_window, strip_memory_prefixes
@@ -32,7 +33,7 @@ from .fact_sheet_long_memory_numeric import (
 def _agg_case01_plants_last_month(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "plants" in lowered_question and "last month" in lowered_question and "acquire" in lowered_question:
@@ -60,7 +61,7 @@ def _agg_case01_plants_last_month(
 def _agg_case02_doctor_bed(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "doctor" in lowered_question and "bed" in lowered_question:
@@ -93,7 +94,7 @@ def _agg_case02_doctor_bed(
 def _agg_case03_weddings_this_year(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "weddings" in lowered_question and "this year" in lowered_question:
@@ -138,7 +139,7 @@ def _agg_case03_weddings_this_year(
 def _agg_case04_babies_born(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "babies" in lowered_question and "born" in lowered_question:
@@ -170,7 +171,7 @@ def _agg_case04_babies_born(
 def _agg_case05_bake_past_two_weeks(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "bake" in lowered_question and "past two weeks" in lowered_question:
@@ -199,7 +200,7 @@ def _agg_case05_bake_past_two_weeks(
 def _agg_case06_model_kits_worked_on(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "model kits" in lowered_question and any(marker in lowered_question for marker in ("worked on", "bought")):
@@ -228,7 +229,7 @@ def _agg_case06_model_kits_worked_on(
 def _agg_case07_doctor_visit(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "doctor" in lowered_question and "visit" in lowered_question and "different" in lowered_question:
@@ -255,7 +256,7 @@ def _agg_case07_doctor_visit(
 def _agg_case08_festival_movie(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "festival" in lowered_question and any(marker in lowered_question for marker in ("movie", "film")):
@@ -283,7 +284,7 @@ def _agg_case08_festival_movie(
 def _agg_case09_art_related_event(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "art-related" in lowered_question and "event" in lowered_question:
@@ -311,7 +312,7 @@ def _agg_case09_art_related_event(
 def _agg_case10_dinner_parties_past_month(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "dinner parties" in lowered_question and "past month" in lowered_question:
@@ -337,7 +338,7 @@ def _agg_case10_dinner_parties_past_month(
 def _agg_case11_camping_trip_days(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "camping trip" in lowered_question and "days" in lowered_question:
@@ -379,7 +380,7 @@ def _agg_case11_camping_trip_days(
 def _agg_case12_bike_related_expense(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "bike-related" in lowered_question and any(marker in lowered_question for marker in ("expense", "expenses", "spent")):
@@ -418,7 +419,7 @@ def _agg_case12_bike_related_expense(
 def _agg_case13_social_media_break(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "social media" in lowered_question and "break" in lowered_question and "total" in lowered_question:
@@ -463,7 +464,7 @@ def _agg_case13_social_media_break(
 def _agg_case14_accommodations_per_n_hawaii(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "accommodations per night" in lowered_question and "hawaii" in lowered_question and "tokyo" in lowered_question:
@@ -499,7 +500,7 @@ def _agg_case14_accommodations_per_n_hawaii(
 def _agg_case15_workshops_last_four_months(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "workshops" in lowered_question and any(marker in lowered_question for marker in ("total money", "spent")) and "last four months" in lowered_question:
@@ -533,7 +534,7 @@ def _agg_case15_workshops_last_four_months(
 def _agg_case16_april_workshops(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if any(marker in lowered_question for marker in ("workshops", "lectures", "conferences")) and "april" in lowered_question:
@@ -563,7 +564,7 @@ def _agg_case16_april_workshops(
 def _agg_case17_playing_games_total(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "playing games" in lowered_question and "total" in lowered_question:
@@ -622,7 +623,7 @@ def _agg_case17_playing_games_total(
 def _agg_case18_charity_raise(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "charity" in lowered_question and "raise" in lowered_question and "total" in lowered_question:
@@ -665,7 +666,7 @@ def _agg_case18_charity_raise(
 def _agg_case19_coffee_mug_each(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "coffee mug" in lowered_question and "each" in lowered_question:
@@ -702,7 +703,7 @@ def _agg_case19_coffee_mug_each(
 def _agg_case20_initial_goal_raised(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "initial goal" in lowered_question and "raised" in lowered_question:
@@ -739,7 +740,7 @@ def _agg_case20_initial_goal_raised(
 def _agg_case21_leadership_positions_women(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "leadership positions" in lowered_question and "women" in lowered_question:
@@ -775,7 +776,7 @@ def _agg_case21_leadership_positions_women(
 def _agg_case22_get_ready_commute_to_work(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "get ready" in lowered_question and "commute to work" in lowered_question:
@@ -811,7 +812,7 @@ def _agg_case22_get_ready_commute_to_work(
 def _agg_case23_car_cover_detailing_spray(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "car cover" in lowered_question and "detailing spray" in lowered_question:
@@ -847,7 +848,7 @@ def _agg_case23_car_cover_detailing_spray(
 def _agg_case24_jimmy_choo_heels(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if ("jimmy choo" in lowered_question or "heels" in lowered_question) and any(
@@ -888,7 +889,7 @@ def _agg_case24_jimmy_choo_heels(
 def _agg_case25_fitness_class_fitness_classes(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "fitness class" in lowered_question or "fitness classes" in lowered_question:
@@ -958,7 +959,7 @@ def _agg_case25_fitness_class_fitness_classes(
 def _agg_case26_kitchen_item_kitchen(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "kitchen item" in lowered_question or (
@@ -989,7 +990,7 @@ def _agg_case26_kitchen_item_kitchen(
 def _agg_case27_rollercoaster_july_to_october(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "rollercoaster" in lowered_question and "july to october" in lowered_question:
@@ -1025,7 +1026,7 @@ def _agg_case27_rollercoaster_july_to_october(
 def _agg_case28_graduation_ceremon_past_three_months(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "graduation ceremon" in lowered_question and "past three months" in lowered_question:
@@ -1054,7 +1055,7 @@ def _agg_case28_graduation_ceremon_past_three_months(
 def _agg_case29_instagram_followers_two_weeks(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "instagram followers" in lowered_question and "two weeks" in lowered_question:
@@ -1091,7 +1092,7 @@ def _agg_case29_instagram_followers_two_weeks(
 def _agg_case30_favorite_author_discount(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "favorite author" in lowered_question and "discount" in lowered_question:
@@ -1128,7 +1129,7 @@ def _agg_case30_favorite_author_discount(
 def _agg_case31_older_am_i_graduated_from_colle(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "older am i" in lowered_question and "graduated from college" in lowered_question:
@@ -1165,7 +1166,7 @@ def _agg_case31_older_am_i_graduated_from_colle(
 def _agg_case32_fun_run_march(
     user_question: str,
     lowered_question: str,
-    selected_rows: list[tuple[int, int, dict[str, Any], list[str]]],
+    selected_rows: Sequence[tuple[float, int, dict[str, Any], list[str]]],
 ) -> list[str]:
     lines: list[str] = []
     if "fun run" in lowered_question and "march" in lowered_question and "work commitments" in lowered_question:

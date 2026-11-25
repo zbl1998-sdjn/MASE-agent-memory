@@ -70,7 +70,7 @@ def build_long_context_fact_sheet(
         if candidate_table:
             lines.extend(candidate_table)
     for index, item in enumerate(search_results, start=1):
-        content = strip_memory_prefixes(str(item.get("content") or "").strip())
+        content = strip_memory_prefixes(str(item.get("content") or "").strip(), keep_user=long_memory)
         if not content:
             continue
         score = item.get("score")

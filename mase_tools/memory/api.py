@@ -150,24 +150,36 @@ def mase2_upsert_fact(
             message += f" (governance_dual_write_failed: {type(exc).__name__}: {exc})"
     return message
 
+def _evidence_pack_scope(scope_filters: dict[str, Any] | None) -> dict[str, Any]:
+    scope = dict(scope_filters or {})
+    unsupported = set(scope) - {"tenant_id", "workspace_id", "visibility"}
+    if unsupported:
+        raise ValueError(f"Unsupported evidence-pack scope_filters: {sorted(unsupported)}")
+    return scope
+
+
 def mase2_compile_evidence_pack(
     question: str,
     keywords: list[str],
     *,
     entity_id: str | None = None,
     top_k: int = 8,
+    scope_filters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """编译治理层 Evidence Pack(P2):dict 含五节内容 + markdown 渲染。
 
     面向新读路径的接缝;不触碰 mase2_search_memory 既有行为。检索与编译
-    审计自动落 retrieval_runs / context_packs,可回放。
+    审计自动落 retrieval_runs / context_packs,可回放。scope_filters 仅接受
+    tenant_id/workspace_id/visibility;默认本地 private 命名空间,不跨域。
     """
     from mase.governance.evidence_pack import (  # noqa: PLC0415
         compile_evidence_pack,
         render_markdown,
     )
 
-    pack = compile_evidence_pack(question, keywords, entity_id=entity_id, top_k=top_k)
+    pack = compile_evidence_pack(
+        question, keywords, entity_id=entity_id, top_k=top_k, **_evidence_pack_scope(scope_filters),
+    )
     result = pack.to_dict()
     result["markdown"] = render_markdown(pack)
     return result
@@ -180,16 +192,20 @@ def mase2_verify_answer(
     *,
     entity_id: str | None = None,
     top_k: int = 8,
+    scope_filters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """答案反幻觉核对(P3):编译 Evidence Pack → 逐句核对 → 标注修订/拒答。
 
     返回 dict:verdict(pass|revise|refuse)/spans/violations/revised_text/
     trace_id/audit_id。审计自动落 answer_audits,与 pack 同 trace 可回放。
+    scope_filters 仅接受 tenant_id/workspace_id/visibility,须来自已授权 scope。
     """
     from mase.governance.claim_verifier import revise_answer, verify_answer  # noqa: PLC0415
     from mase.governance.evidence_pack import compile_evidence_pack  # noqa: PLC0415
 
-    pack = compile_evidence_pack(question, keywords, entity_id=entity_id, top_k=top_k)
+    pack = compile_evidence_pack(
+        question, keywords, entity_id=entity_id, top_k=top_k, **_evidence_pack_scope(scope_filters),
+    )
     audit = verify_answer(answer, pack)
     return {
         "verdict": audit.verdict,
@@ -211,7 +227,7 @@ def mase2_search_memory(keywords: list[str], limit: int = 5) -> list[dict[str, A
     """
     return facts_first_recall(keywords, limit=limit)
 
-def mase2_get_facts(category: str = None, *, scope_filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def mase2_get_facts(category: str | None = None, *, scope_filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """获取所有/特定的实体状态字典，这应该作为高优先级上下文"""
     return get_entity_facts(category, **dict(scope_filters or {}))
 

@@ -16,12 +16,13 @@ import json
 import uuid
 from contextlib import closing
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from mase_tools.memory.db_core import get_connection
 
-from .fact_contract import FactContract, FactStatus, utc_now
+from .fact_contract import ClaimType, FactContract, FactStatus, utc_now
 from .semantic_discovery import (
     HINT_CAP,
     SEMANTIC_WEIGHT,
@@ -115,15 +116,26 @@ def retrieve_facts(
     keywords: list[str],
     *,
     entity_id: str | None = None,
+    tenant_id: str = "",
+    workspace_id: str = "",
+    visibility: str = "private",
     db_path: str | Path | None = None,
 ) -> tuple[RetrievalPlan, list[ScoredCandidate]]:
-    """确定性召回:返回 (计划, score 降序候选);同分按 fact_id 升序(确定并列裁决)。"""
+    """Return ranked candidates within one authorized namespace.
+
+    Defaults match FactContract: local tenant/workspace and private visibility.
+    None is not a scope wildcard; equal scores are ordered by fact_id.
+    """
+    # Defaults match FactContract; None never grants cross-namespace access.
+    scope = {"tenant_id": tenant_id, "workspace_id": workspace_id, "visibility": visibility}
+    if not all(isinstance(value, str) for value in scope.values()):
+        raise TypeError("tenant_id, workspace_id and visibility must be strings")
     cleaned = [kw for kw in keywords if kw and kw.strip()]
     plan = RetrievalPlan(
         trace_id=f"tr_{uuid.uuid4().hex}",
         keywords=tuple(cleaned),
         variants={kw: _norm(kw) for kw in cleaned},
-        filters={"entity_id": entity_id} if entity_id else {},
+        filters={**scope, **({"entity_id": entity_id} if entity_id is not None else {})},
         classifier="none.v1",
         weights=dict(WEIGHTS),
     )
@@ -131,8 +143,11 @@ def retrieve_facts(
     candidates: list[ScoredCandidate] = []
     with closing(get_connection(db_path)) as conn:
         cursor = conn.cursor()
-        sql = "SELECT * FROM facts WHERE status != 'rejected'"
-        params: list[Any] = []
+        sql = (
+            "SELECT * FROM facts WHERE status != 'rejected'"
+            " AND tenant_id = ? AND workspace_id = ? AND visibility = ?"
+        )
+        params: list[Any] = [tenant_id, workspace_id, visibility]
         if entity_id is not None:
             sql += " AND entity_id = ?"
             params.append(entity_id)
@@ -164,11 +179,24 @@ def retrieve_facts(
             discovered = discover(
                 list(cleaned),
                 entity_id=entity_id,
+                tenant_id=tenant_id,
+                workspace_id=workspace_id,
+                visibility=visibility,
                 exclude_fact_ids=matched_ids,
                 threshold=hint_floor,
                 top_n=top_n + HINT_CAP,
                 db_path=db_path,
             )
+            # Recheck before candidates or audit hints can expose discovery output.
+            discovered_facts: dict[str, FactContract] = {}
+            for fact_id, _similarity in discovered:
+                row = cursor.execute("SELECT * FROM facts WHERE fact_id = ?", (fact_id,)).fetchone()
+                if row is None:
+                    continue
+                fact = FactContract.from_row(row)
+                if _in_scope(fact, plan.filters) and fact.status in (FactStatus.ACTIVE, FactStatus.QUARANTINED):
+                    discovered_facts[fact_id] = fact
+            discovered = [(fid, sim) for fid, sim in discovered if fid in discovered_facts]
             accepted = [(f, s) for f, s in discovered if s >= threshold][:top_n]
             semantic_meta["hints"] = [
                 {"fact_id": f, "similarity": s}
@@ -181,13 +209,8 @@ def retrieve_facts(
                 filters={**plan.filters, "semantic": semantic_meta},
             )
             for fact_id, similarity in accepted:
-                row = cursor.execute(
-                    "SELECT * FROM facts WHERE fact_id = ?", (fact_id,)
-                ).fetchone()
-                if row is None:
-                    continue
                 base = _score(
-                    cursor, FactContract.from_row(row), [], entity_id=entity_id, now=now
+                    cursor, discovered_facts[fact_id], [], entity_id=entity_id, now=now
                 )
                 candidates.append(replace(
                     base,
@@ -256,7 +279,7 @@ def _score(
     if located_trust:
         why.append(f"已定位证据,信任等级 E{located_trust}")
 
-    valid = fact.status == FactStatus.ACTIVE and (fact.valid_to is None or fact.valid_to >= now)
+    valid = fact.status == FactStatus.ACTIVE and _within_validity(fact, now)
     breakdown["recency_or_validity"] = 1.0 if valid else 0.0
     if valid:
         why.append("状态 active 且在有效期")
@@ -269,13 +292,15 @@ def _score(
         breakdown["reviewer_status"] = 1.0
         why.append("经人工 approve")
 
-    if _has_conflict_edge(cursor, fact.fact_id):
+    if _unresolved_conflicts(cursor, fact, now):
         breakdown["conflict_penalty"] = 1.0
         why.append("存在 conflicts_with 冲突边(扣分,详见 Conflicts 节)")
 
-    stale = fact.status in (FactStatus.SUPERSEDED, FactStatus.EXPIRED) or (
-        fact.valid_to is not None and fact.valid_to < now
-    )
+    try:
+        past_valid_to = fact.valid_to is not None and _utc_instant(fact.valid_to) < _utc_instant(now)
+    except (TypeError, ValueError):
+        past_valid_to = True
+    stale = fact.status in (FactStatus.SUPERSEDED, FactStatus.EXPIRED) or past_valid_to
     if stale:
         breakdown["staleness_penalty"] = 1.0
         why.append(f"已过时(状态 {fact.status}/valid_to {fact.valid_to})(扣分)")
@@ -303,7 +328,8 @@ def _trust_levels(cursor: Any, fact_id: str) -> tuple[int, int]:
     row = cursor.execute(
         """
         SELECT
-            MAX(CASE WHEN es.span_start IS NOT NULL THEN es.trust_level END) AS located,
+            MAX(CASE WHEN es.span_start >= 0 AND es.span_end > es.span_start
+                THEN es.trust_level END) AS located,
             MAX(es.trust_level) AS any_trust
         FROM evidence_spans es
         JOIN fact_evidence fe ON fe.evidence_id = es.evidence_id
@@ -324,13 +350,89 @@ def _has_approve(cursor: Any, fact_id: str) -> bool:
     return row is not None
 
 
-def _has_conflict_edge(cursor: Any, fact_id: str) -> bool:
-    row = cursor.execute(
+def _utc_instant(value: str) -> datetime:
+    """Normalize an ISO timestamp; naive legacy timestamps explicitly mean UTC."""
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _within_validity(fact: FactContract, now: str) -> bool:
+    """Compare actual instants; malformed validity boundaries fail closed."""
+    try:
+        reference = _utc_instant(now)
+        return (fact.valid_from is None or _utc_instant(fact.valid_from) <= reference) and (
+            fact.valid_to is None or _utc_instant(fact.valid_to) >= reference
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def _in_scope(fact: FactContract, filters: dict[str, Any]) -> bool:
+    """Recheck exact scope for facts loaded through secondary paths."""
+    return (
+        fact.tenant_id == filters.get("tenant_id", "")
+        and fact.workspace_id == filters.get("workspace_id", "")
+        and fact.visibility == filters.get("visibility", "private")
+        and (filters.get("entity_id") is None or fact.entity_id == filters["entity_id"])
+    )
+
+
+def _fact_identity(fact: FactContract) -> tuple[Any, ...]:
+    scope = (fact.qualifiers or {}).get("scope")
+    return (
+        fact.entity_id, fact.claim_type, fact.subject, fact.predicate,
+        fact.tenant_id, fact.workspace_id, fact.visibility,
+        str(scope) if scope is not None else None,
+    )
+
+
+def _has_located_span(cursor: Any, fact_id: str) -> bool:
+    return cursor.execute(
         """
-        SELECT 1 FROM fact_edges
-        WHERE edge_type = 'conflicts_with' AND (from_fact_id = ? OR to_fact_id = ?)
+        SELECT 1 FROM evidence_spans es
+        JOIN fact_evidence fe ON fe.evidence_id = es.evidence_id
+        WHERE fe.fact_id = ? AND es.span_start >= 0 AND es.span_end > es.span_start
         LIMIT 1
         """,
-        (fact_id, fact_id),
-    ).fetchone()
-    return row is not None
+        (fact_id,),
+    ).fetchone() is not None
+
+
+def _unresolved_conflicts(
+    cursor: Any, fact: FactContract, now: str
+) -> list[tuple[FactContract, FactContract]]:
+    """Return current, same-key active/quarantined pairs with located evidence."""
+    if (
+        fact.status not in (FactStatus.ACTIVE, FactStatus.QUARANTINED)
+        or fact.claim_type == ClaimType.DERIVED_SUMMARY
+        or not _within_validity(fact, now)
+        or fact.sensitivity == "secret"
+        or (fact.status == FactStatus.QUARANTINED and fact.sensitivity != "normal")
+        or not _has_located_span(cursor, fact.fact_id)
+    ):
+        return []
+    rows = cursor.execute(
+        """
+        SELECT f.* FROM fact_edges e
+        JOIN facts f ON f.fact_id = CASE
+            WHEN e.from_fact_id = ? THEN e.to_fact_id ELSE e.from_fact_id END
+        WHERE e.edge_type = 'conflicts_with' AND (e.from_fact_id = ? OR e.to_fact_id = ?)
+        ORDER BY f.fact_id
+        """,
+        (fact.fact_id, fact.fact_id, fact.fact_id),
+    ).fetchall()
+    pairs: list[tuple[FactContract, FactContract]] = []
+    for row in rows:
+        other = FactContract.from_row(row)
+        if (
+            {fact.status, other.status} != {FactStatus.ACTIVE, FactStatus.QUARANTINED}
+            or _fact_identity(fact) != _fact_identity(other)
+            or fact.object_value == other.object_value
+            or not _within_validity(other, now)
+            or other.sensitivity == "secret"
+            or (other.status == FactStatus.QUARANTINED and other.sensitivity != "normal")
+            or not _has_located_span(cursor, other.fact_id)
+        ):
+            continue
+        pairs.append((fact, other))
+    return pairs

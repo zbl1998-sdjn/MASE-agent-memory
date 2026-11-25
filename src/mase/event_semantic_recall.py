@@ -29,7 +29,7 @@ import os
 from contextlib import closing
 from typing import Any
 
-from mase_tools.memory.db_core import get_connection
+from mase_tools.memory.db_core import _build_scope_filters, get_connection
 
 from .contracts.fact_contract import utc_now
 from .embedding_client import cosine_similarity, embed_model_name, embed_texts
@@ -103,6 +103,16 @@ def _ensure_row_vectors(
     return cached
 
 
+def _matches_thread_hint(row: dict[str, Any], thread_hint: str | None) -> bool:
+    """Match the same text fields and Unicode casing as the lexical search."""
+    if not thread_hint:
+        return True
+    haystack = " ".join(
+        str(row.get(field) or "") for field in ("content", "summary", "thread_label", "topic_tokens")
+    ).lower()
+    return thread_hint.lower() in haystack
+
+
 def discover_events(
     query: str,
     *,
@@ -111,12 +121,19 @@ def discover_events(
     threshold: float | None = None,
     thread_id: str | None = None,
     db_path: Any = None,
+    scope_filters: dict[str, Any] | None = None,
+    thread_hint: str | None = None,
 ) -> list[tuple[int, float]]:
     """语义发现:返回 [(log_id, similarity)],降序,≥threshold,至多 top_n。
 
-    候选池排除已被关键词命中的行(发现只补漏,不重复计分)与已 superseded
-    的行(旧值/已撤回内容不应被发现重新带回)。
+    候选在向量化前限定于主检索 scope,并排除已返回和已 superseded 的行。
+    thread_id 精确匹配;thread_hint 保持主检索的文本提示语义。
+    top_n=0 不触发存储或模型访问,负值拒绝。
     """
+    if top_n is not None and top_n < 0:
+        raise ValueError("top_n must be nonnegative")
+    if top_n == 0:
+        return []
     query = (query or "").strip()
     if not query:
         return []
@@ -126,18 +143,30 @@ def discover_events(
         threshold = event_semantic_threshold()
     model = embed_model_name()
     exclude = exclude_ids or set()
+    scope = dict(scope_filters or {})
     with closing(get_connection(db_path)) as conn, conn:
         cursor = conn.cursor()
-        sql = "SELECT id, content FROM memory_log WHERE superseded_at IS NULL"
-        params: list[Any] = []
+        sql = (
+            "SELECT id, content, summary, thread_label, topic_tokens "
+            "FROM memory_log WHERE superseded_at IS NULL"
+        )
+        clauses, params = _build_scope_filters(
+            tenant_id=scope.get("tenant_id"),
+            workspace_id=scope.get("workspace_id"),
+            visibility=scope.get("visibility"),
+        )
+        if clauses:
+            sql += " AND " + " AND ".join(clauses)
         if thread_id is not None:
             sql += " AND thread_id = ?"
             params.append(thread_id)
-        rows = [
-            dict(r)
-            for r in cursor.execute(sql, params).fetchall()
-            if int(r["id"]) not in exclude and str(r["content"] or "").strip()
-        ]
+        rows = []
+        for raw in cursor.execute(sql, params).fetchall():
+            row = dict(raw)
+            if int(row["id"]) in exclude or not str(row["content"] or "").strip():
+                continue
+            if _matches_thread_hint(row, thread_hint):
+                rows.append(row)
         if not rows:
             return []
         vectors = _ensure_row_vectors(cursor, rows, model=model)

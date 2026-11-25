@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from mase_tools.memory.db_core import (
+    _build_scope_filters,
     add_memory_log,
     fetch_memory_rows,
     get_connection,
@@ -36,8 +37,13 @@ except ImportError:  # pragma: no cover — 包布局回退。
 class BenchmarkNotetaker:
     """benchmark runner 使用的按运行隔离 SQLite 记忆实现。"""
 
-    def __init__(self, config_path: str | Path | None = None) -> None:
-        self.db_path = resolve_db_path(config_path)
+    def __init__(
+        self,
+        config_path: str | Path | None = None,
+        *,
+        db_path: str | Path | None = None,
+    ) -> None:
+        self.db_path = Path(db_path).expanduser().resolve() if db_path is not None else resolve_db_path(config_path)
         self._init_db()
 
     @contextmanager
@@ -234,13 +240,17 @@ class BenchmarkNotetaker:
         query_variants: list[str] | None = None,
         scope_filters: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        """执行 facts-first + FTS/BM25 + Python 重排的记忆搜索。"""
+        """执行 facts-first + FTS/BM25 + Python 重排；limit=0 不触发检索。"""
         del date_hint, top_k, semantic_query
+        effective_limit = int(5 if limit is None else limit)
+        if effective_limit < 0:
+            raise ValueError("limit must be nonnegative")
+        if effective_limit == 0:
+            return []
         scope = dict(scope_filters or {})
         terms = self._extract_terms(keywords, full_query=full_query, query_variants=query_variants)
         if not terms:
             return []
-        effective_limit = int(limit or 5)
 
         # facts-first：先查 entity_state，再触碰 memory_log 事件证据。
         entity_results = self._search_entity_state(terms, limit=effective_limit, scope_filters=scope)
@@ -255,7 +265,11 @@ class BenchmarkNotetaker:
                 visibility=scope.get("visibility"),
             )
 
-        primary_terms = sorted({t for t in terms if len(t) >= 3}, key=len, reverse=True)[:8]
+        # Equal-length terms need a stable tie-break before the candidate cutoff.
+        # Set iteration otherwise changes FTS inputs and scores across processes.
+        primary_terms = sorted(
+            {t for t in terms if len(t) >= 3}, key=lambda term: (-len(term), term)
+        )[:8]
         # CJK 模糊正则：中文 token 长度 3-5 时，允许相邻字之间最多插入 1 字。
         # 可捕捉“物理学”匹配“物理理学”等形态变体；规则泛化到任意 CJK 单字插入，
         # 不使用 benchmark 专用 token。
@@ -285,9 +299,31 @@ class BenchmarkNotetaker:
                             fts_terms.append(cleaned)
                     if fts_terms:
                         match_query = " OR ".join(fts_terms[:12])
+                        scope_clauses, scope_params = _build_scope_filters(
+                            alias="m", tenant_id=scope.get("tenant_id"),
+                            workspace_id=scope.get("workspace_id"), visibility=scope.get("visibility"),
+                        )
+                        clauses = ["memory_fts MATCH ?", "m.superseded_at IS NULL", *scope_clauses]
+                        if thread_hint:
+                            # SQLite LOWER is ASCII-only; preserve the lexical
+                            # path's Unicode text matching before candidate LIMIT.
+                            lowered_hint = thread_hint.lower()
+                            conn.create_function(
+                                "mase_thread_hint_match", 4,
+                                lambda *fields: lowered_hint in " ".join(str(value or "") for value in fields).lower(),
+                                deterministic=True,
+                            )
+                            clauses.append(
+                                "mase_thread_hint_match(m.content, m.summary, m.thread_label, m.topic_tokens)"
+                            )
+                        sql = (
+                            "SELECT memory_fts.rowid FROM memory_fts "
+                            "JOIN memory_log AS m ON m.id = memory_fts.rowid WHERE "
+                            + " AND ".join(clauses)
+                            + " ORDER BY bm25(memory_fts) LIMIT ?"
+                        )
                         rows = conn.execute(
-                            "SELECT rowid FROM memory_fts WHERE memory_fts MATCH ? ORDER BY bm25(memory_fts) LIMIT ?",
-                            (match_query, max(effective_limit * 6, 30)),
+                            sql, [match_query, *scope_params, max(effective_limit * 6, 30)],
                         ).fetchall()
                         for r in rows:
                             candidate_ids.add(int(r[0]))
@@ -368,7 +404,10 @@ class BenchmarkNotetaker:
 
             returned_ids = {int(item["id"]) for item in scored[:remaining] if item.get("id") is not None}
             final.extend(
-                run_supplement_stages(full_query, db_path=self.db_path, existing_ids=returned_ids)
+                run_supplement_stages(
+                    full_query, db_path=self.db_path, existing_ids=returned_ids,
+                    scope_filters=scope, thread_hint=thread_hint,
+                )
             )
 
         return final
@@ -447,7 +486,7 @@ class BenchmarkNotetaker:
         return fetch_memory_rows(db_path=self.db_path, limit=max(1, int(n)))
 
     def fetch_records_by_topic(self, topic: str, limit: int | None = None) -> list[dict[str, Any]]:
-        return self.search([topic], full_query=topic, limit=limit or 5, thread_hint=topic)
+        return self.search([topic], full_query=topic, limit=limit, thread_hint=topic)
 
 
 def get_notetaker(

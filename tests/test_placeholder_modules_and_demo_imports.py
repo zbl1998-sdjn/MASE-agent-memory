@@ -5,18 +5,29 @@ import sys
 import types
 from typing import Any
 
+import pytest
+
 from benchmarks.benchmark_cases import REPRESENTATIVE_BATTLEFIELDS
 from mase_tools.core import extract_question_scope_filters
 from mase_tools.math import calculate
 from mase_tools.memory import browse_date, search_memory, write_interaction
 
 
-def test_placeholder_tool_modules_return_stable_shapes() -> None:
-    assert calculate("1 + 1") == {"result": "Calculation placeholder"}
-    assert extract_question_scope_filters("budget last week") == {"query": "budget last week"}
-    assert search_memory("budget") == [{"content": "Memory entry for budget"}]
-    assert browse_date("2023-01-01") == []
-    assert write_interaction("noted") is None
+def test_compatibility_tool_modules_execute_real_behaviour(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("MASE_DB_PATH", str(tmp_path / "compat.sqlite3"))
+
+    assert calculate("1 + 2 * 3") == {"result": 7}
+    with pytest.raises(ValueError, match="unsupported"):
+        calculate("__import__('os').getcwd()")
+
+    scope = extract_question_scope_filters("budget last week")
+    assert scope["query"] == "budget last week"
+    assert scope.get("date_hint") or scope.get("date_range")
+
+    assert write_interaction("Juniper-7 is the deployment relay") is not None
+    hits = search_memory("Juniper-7", limit=3)
+    assert any("Juniper-7" in str(item.get("content")) for item in hits)
+    assert browse_date(str(hits[0]["created_at"])[:10])
     assert {case["id"] for case in REPRESENTATIVE_BATTLEFIELDS} >= {
         "memory-updated-port",
         "math-word-problem",

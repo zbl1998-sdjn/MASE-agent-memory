@@ -13,9 +13,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 _HERE = Path(__file__).resolve().parent
 _REPO = _HERE.parents[1]
@@ -102,17 +104,33 @@ def score_case(scenario: Scenario, pack: Any) -> dict[str, Any]:
 
 
 def run_case(scenario: Scenario, work_root: Path, now: datetime) -> dict[str, Any]:
-    from mase.governance.evidence_pack import compile_evidence_pack
+    """串行运行一个 case;回灌与编译共用查询时钟,无时区输入按 UTC 解释。"""
+    from mase.contracts import fact_contract as contract_clock
+    from mase.governance import (
+        evidence_binder,
+        evidence_pack,
+        fact_contract,
+        fact_store,
+        retrieval,
+    )
 
+    now_utc = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now.astimezone(timezone.utc)
+    stamp = _ts(now_utc, 0)
     case_dir = work_root / scenario.case_id
     case_dir.mkdir(parents=True, exist_ok=True)
     db_path = case_dir / "facts.db"
-    seed_case(scenario, db_path, now)
-    pack = compile_evidence_pack(
-        question=f"当前 {scenario.predicate} 是什么?",
-        keywords=list(scenario.query_keywords),
-        db_path=db_path,
-    )
+    # 先导入所有持有独立时钟绑定的模块,退出时完整恢复;不改变生产 TTL 策略。
+    with ExitStack() as clock:
+        for module in (
+            contract_clock, fact_contract, fact_store, evidence_binder, retrieval, evidence_pack,
+        ):
+            clock.enter_context(patch.object(module, "utc_now", return_value=stamp))
+        seed_case(scenario, db_path, now_utc)
+        pack = evidence_pack.compile_evidence_pack(
+            question=f"当前 {scenario.predicate} 是什么?",
+            keywords=list(scenario.query_keywords),
+            db_path=db_path,
+        )
     return score_case(scenario, pack)
 
 

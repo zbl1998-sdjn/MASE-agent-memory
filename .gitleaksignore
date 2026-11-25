@@ -1,0 +1,2 @@
+# false positive: token_count_method enum string asserted in a test, not a secret
+tests/test_context_budget.py:generic-api-key:65

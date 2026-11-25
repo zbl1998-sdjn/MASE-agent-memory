@@ -41,8 +41,20 @@ class FakeExecutionModel:
     def describe_agent(self, agent: str, *, mode: str | None = None) -> dict[str, Any]:
         return {"agent": agent, "described_mode": mode}
 
-    def chat(self, agent_type: str, *, messages: list[dict[str, str]], mode: str) -> dict[str, Any]:
-        self.calls.append({"agent_type": agent_type, "messages": messages, "mode": mode})
+    def chat(
+        self,
+        agent_type: str,
+        *,
+        messages: list[dict[str, str]],
+        mode: str,
+        override_system_prompt: str | None = None,
+    ) -> dict[str, Any]:
+        self.calls.append({
+            "agent_type": agent_type,
+            "messages": messages,
+            "mode": mode,
+            "override_system_prompt": override_system_prompt,
+        })
         if self.responses:
             item = self.responses.pop(0)
             if isinstance(item, Exception):
@@ -109,6 +121,9 @@ def test_select_collaboration_mode_and_instruction_package(monkeypatch) -> None:
 
 
 def test_call_executor_off_verify_split_and_local_fallback(monkeypatch) -> None:
+    monkeypatch.delenv("MASE_LONG_MEMORY_SOURCE_ONLY", raising=False)
+    monkeypatch.delenv("MASE_LONG_MEMORY_LEGACY_CONTEXT", raising=False)
+    monkeypatch.delenv("MASE_TASK_TYPE", raising=False)
     harness = ExecutionHarness()
     monkeypatch.setattr(engine_execution, "select_executor_mode", lambda question, facts: "grounded")
     monkeypatch.setattr(engine_execution, "verify_mode_for_question", lambda question: "verify-mode")
@@ -133,8 +148,14 @@ def test_call_executor_off_verify_split_and_local_fallback(monkeypatch) -> None:
     monkeypatch.setattr(engine_execution, "local_only_models_enabled", lambda: True)
     monkeypatch.setattr(engine_execution, "lme_question_type", lambda: "temporal-reasoning")
 
-    assert fallback_harness.call_executor("Which relay?", "facts", collaboration_mode="off") == (
-        "grounded_long_memory_english|fallback answer"
+    assert fallback_harness.call_executor("Which relay?", "facts", collaboration_mode="off") == "fallback answer"
+    assert [call["mode"] for call in fallback_harness.model_interface.calls] == [
+        "grounded_long_memory_deepreason_english",
+        "grounded_long_memory_english",
+    ]
+    assert all(
+        call["override_system_prompt"] == engine_execution.source_grounded_system_prompt("en")
+        for call in fallback_harness.model_interface.calls
     )
 
 

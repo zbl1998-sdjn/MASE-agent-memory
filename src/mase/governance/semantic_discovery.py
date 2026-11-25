@@ -123,6 +123,9 @@ def discover(
     keywords: list[str],
     *,
     entity_id: str | None = None,
+    tenant_id: str = "",
+    workspace_id: str = "",
+    visibility: str = "private",
     exclude_fact_ids: set[str] | None = None,
     top_n: int | None = None,
     threshold: float | None = None,
@@ -130,6 +133,7 @@ def discover(
 ) -> list[tuple[str, float]]:
     """语义发现:返回 [(fact_id, similarity)],降序,≥threshold,至多 top_n。
 
+    先按 tenant/workspace/visibility 精确过滤(默认本地 private 命名空间);
     候选池仅 **active + quarantined**(可选 entity 过滤),排除已被关键词命中
     的事实(发现只补漏,不重复计分)。quarantined 保留:它进 pack 的
     do_not_assume 节是防幻觉特性。superseded/retracted/rejected 不进池:
@@ -137,6 +141,9 @@ def discover(
     POC 取证:top_n=1 名额被 superseded 旧值占据,active 现行值落选 →
     pack 空 → 弃答)。
     """
+    # Filter before embedding and top_n; no foreign text may reach the provider.
+    if not all(isinstance(value, str) for value in (tenant_id, workspace_id, visibility)):
+        raise TypeError("tenant_id, workspace_id and visibility must be strings")
     query = " ".join(kw for kw in keywords if kw and kw.strip()).strip()
     if not query:
         return []
@@ -148,8 +155,12 @@ def discover(
     exclude = exclude_fact_ids or set()
     with closing(get_connection(db_path)) as conn, conn:
         cursor = conn.cursor()
-        sql = "SELECT fact_id, subject, predicate, object FROM facts WHERE status IN ('active', 'quarantined')"
-        params: list[Any] = []
+        sql = (
+            "SELECT fact_id, subject, predicate, object FROM facts"
+            " WHERE status IN ('active', 'quarantined')"
+            " AND tenant_id = ? AND workspace_id = ? AND visibility = ?"
+        )
+        params: list[Any] = [tenant_id, workspace_id, visibility]
         if entity_id is not None:
             sql += " AND entity_id = ?"
             params.append(entity_id)

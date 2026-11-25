@@ -8,6 +8,7 @@ from scripts.quality_gate import GateStep, build_steps, main
 _QUICK_STEP_NAMES = [
     "ruff-lint",
     "mypy-types",
+    "release-contract",
     "arch-imports",
     "api-docstrings",
     "anti-overfit",
@@ -64,4 +65,4 @@ def test_fail_fast_stops_at_first_red_step(
 def test_all_green_reports_passed(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(quality_gate, "run_step", lambda step: (True, 0.01, ""))
     assert main(["--level", "quick"]) == 0
-    assert "QUALITY_GATE_RESULT=passed level=quick steps=7" in capsys.readouterr().out
+    assert "QUALITY_GATE_RESULT=passed level=quick steps=8" in capsys.readouterr().out

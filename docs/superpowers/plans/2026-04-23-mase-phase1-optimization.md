@@ -34,7 +34,7 @@
 - **Modify:** `docs/PUBLISH_CHECKLIST.md` — release checklist references tracked claim sources
 - **Modify:** `docs/HYBRID_RECALL.md` — baseline references use tracked claim lane wording
 - **Modify:** `docs/ADAPTIVE_VERIFY.md` — baseline references use tracked claim lane wording
-- **Modify:** `v2测试.md` — local focused-input lane remains explicitly non-comparable
+- **Modify:** `docs/archive/v2/v2测试.md` — local focused-input lane remains explicitly non-comparable
 - **Modify:** `benchmarks/runner.py` — attach config profile metadata to benchmark summaries and reduce root-shim imports
 - **Modify:** `mase_tools/memory/gc_agent.py` — low-risk switch from root shim import to `mase.model_interface`
 - **Modify:** `scripts/benchmarks/run_api_hotswap_generalization_smoke.py` — low-risk switch to `mase.model_interface`
@@ -61,7 +61,7 @@
 - Modify: `docs/PUBLISH_CHECKLIST.md`
 - Modify: `docs/HYBRID_RECALL.md`
 - Modify: `docs/ADAPTIVE_VERIFY.md`
-- Modify: `v2测试.md`
+- Modify: `docs/archive/v2/v2测试.md`
 
 - [ ] **Step 1: Write the failing manifest contract test**
 
@@ -266,7 +266,7 @@ Expected: PASS
 Run:
 
 ```bash
-git add docs/benchmark_claims/README.md docs/benchmark_claims/longmemeval.json docs/benchmark_claims/lveval.json docs/benchmark_claims/nolima.json tests/test_benchmark_claim_manifest.py README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md v2测试.md
+git add docs/benchmark_claims/README.md docs/benchmark_claims/longmemeval.json docs/benchmark_claims/lveval.json docs/benchmark_claims/nolima.json tests/test_benchmark_claim_manifest.py README.md docs/README_en.md BENCHMARKS.md docs/LAUNCH_COPY.md docs/PUBLISH_CHECKLIST.md docs/HYBRID_RECALL.md docs/ADAPTIVE_VERIFY.md docs/archive/v2/v2测试.md
 git commit -m "docs: add tracked benchmark claim manifests"
 ```
 

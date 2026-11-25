@@ -111,7 +111,7 @@ def test_registry_hf_and_adapter_loaders(monkeypatch, tmp_path: Path) -> None:
     hf_samples = registry._load_with_adapter(
         "synthetic",
         lambda record, name: BenchmarkSample(id="unused", benchmark=name, task_type="qa", question="q", ground_truth="a"),
-        str(tmp_path / "missing.json"),
+        None,  # No explicit local source: preserve the default HF loader contract.
         "hf/path",
         "cfg",
         "train",

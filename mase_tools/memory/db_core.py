@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -95,24 +96,14 @@ def _resolve_memory_dir(config_path: str | Path | None = None) -> Path:
         return Path(env_memory_dir).expanduser().resolve()
 
     try:
-        from src.mase.model_interface import resolve_config_path, resolve_runs_dir  # noqa: PLC0415
+        from mase.model_interface import resolve_config_path, resolve_runs_dir  # noqa: PLC0415
     except ImportError:
-        try:
-            from mase.model_interface import resolve_config_path, resolve_runs_dir  # noqa: PLC0415
-        except ImportError:
-            resolve_config_path = None
-            resolve_runs_dir = None
+        return Path(__file__).resolve().parents[2] / "memory"
 
-    if resolve_runs_dir is not None:
-        runs_dir = resolve_runs_dir()
-        if runs_dir is not None:
-            return runs_dir / "memory"
-
-    if resolve_config_path is not None:
-        return resolve_config_path(config_path).parent / "memory"
-
-    project_root = Path(__file__).resolve().parents[2]
-    return project_root / "memory"
+    runs_dir = resolve_runs_dir()
+    if runs_dir is not None:
+        return runs_dir / "memory"
+    return resolve_config_path(config_path).parent / "memory"
 
 
 def resolve_db_path(config_path: str | Path | None = None) -> Path:
@@ -180,13 +171,10 @@ def _ensure_schema(db_path: Path) -> None:
     _create_legacy_schema(db_path)
     # 2) forward migrations on top (schema_version-tracked evolutions)
     try:
-        from src.mase.schema_migrations import migrate as _migrate  # noqa: PLC0415
+        from mase.schema_migrations import migrate as _migrate  # noqa: PLC0415
     except ImportError:
-        try:
-            from mase.schema_migrations import migrate as _migrate  # noqa: PLC0415
-        except ImportError:
-            _migrate = None
-    if _migrate is not None:
+        pass
+    else:
         try:
             _migrate(db_path)
         except sqlite3.OperationalError as exc:
@@ -920,7 +908,10 @@ def add_memory_log(
                 source_media_id,
             ),
         )
-        return cursor.lastrowid
+        row_id = cursor.lastrowid
+        if row_id is None:
+            raise RuntimeError("SQLite did not return an inserted memory row ID")
+        return row_id
 
 
 def add_event_log(
@@ -1002,7 +993,7 @@ def search_event_log(
     db_path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """使用 BM25 算法在流水账中做全文检索"""
-    if not keywords:
+    if limit <= 0 or not any(k.strip() for k in keywords):
         return []
 
     # 构建 FTS5 查询语句，例如: '预算 OR 追加'
@@ -1038,21 +1029,21 @@ def search_event_log(
             ''', (match_query, *scope_params, limit))
             results = [dict(row) for row in cursor.fetchall()]
 
-            # 如果 FTS 因为中文分词没搜到，启动白盒机制：Like 兜底查询
-            if not results:
-                like_conditions = " OR ".join("content LIKE ?" for _ in clean_keywords)
-                like_params = tuple(f"%{k}%" for k in clean_keywords)
-                cursor.execute(f'''
-                    SELECT *, COALESCE(timestamp, created_at) AS event_timestamp, 0 as score
-                    FROM memory_log
-                    WHERE ({like_conditions}) AND superseded_at IS NULL
-                    {(" AND " + " AND ".join(clause.replace("m.", "") for clause in scope_clauses)) if scope_clauses else ""}
-                    ORDER BY id DESC
-                    LIMIT ?
-                ''', like_params + tuple(scope_params) + (limit,))
-                results = [dict(row) for row in cursor.fetchall()]
-
-            return results
+            if len(results) >= limit:
+                return results
+            # unicode61 may index an entire unspaced Chinese sentence as one token.
+            # Keep ranked FTS hits, then fill unused slots with scoped literal hits.
+            terms = [k.strip() for k in keywords if k.strip() and (not results or re.search(r"[\u3400-\u9fff]", k))]
+            if terms:
+                matches, params = _literal_term_filter(("m.content",), terms)
+                where = " AND ".join([matches, "m.superseded_at IS NULL", *scope_clauses])
+                extra = cursor.execute(f"""
+                    SELECT m.*, COALESCE(m.timestamp, m.created_at) AS event_timestamp, 0 AS score
+                    FROM memory_log m WHERE {where} ORDER BY m.id DESC LIMIT ?
+                """, [*params, *scope_params, limit])
+                seen = {row["id"] for row in results}
+                results.extend(dict(row) for row in extra if row["id"] not in seen)
+            return results[:limit]
         except sqlite3.OperationalError as e:
             print(f"FTS Search Error: {e}")
             return []
@@ -1324,7 +1315,7 @@ def supersede_log_entries(
         return len(ids)
 
 def get_entity_facts(
-    category: str = None,
+    category: str | None = None,
     *,
     tenant_id: str | None = None,
     workspace_id: str | None = None,
@@ -1612,7 +1603,9 @@ def consolidate_thread(
                 effective_visibility,
             ),
         )
-        snapshot_id = int(cursor.lastrowid)
+        snapshot_id = cursor.lastrowid
+        if snapshot_id is None:
+            raise RuntimeError("SQLite did not return an inserted snapshot ID")
         placeholders = ",".join("?" * len(record_ids))
         conn.execute(
             f"UPDATE memory_log SET consolidated = 1 WHERE id IN ({placeholders})",
@@ -1727,7 +1720,7 @@ def _expand_entity_search_terms(keywords: list[str], max_terms: int = 20) -> lis
     Transformations applied (in order, bounded by *max_terms*):
     1. Preserve original term.
     2. Lowercase variant.
-    3. Split on underscores/hyphens → individual tokens (server_port → server, port).
+    3. Preserve Latin identifiers in mixed Han/Latin text and split compound keys.
     4. CJK bigrams/trigrams from Chinese runs.
     5. Bilingual alias lookup for each token and each CJK n-gram.
     """
@@ -1758,6 +1751,12 @@ def _expand_entity_search_terms(keywords: list[str], max_terms: int = 20) -> lis
             continue
         _add(raw)
         _add(raw.lower())
+        # A mixed-script question has no whitespace boundary around names like
+        # Orion7. Without the name, all services sharing an attribute look alike.
+        if re.search(r"[\u3400-\u9fff]", raw):
+            for token in re.findall(r"[A-Za-z0-9]+", raw):
+                _add(token)
+                _add_aliases(token)
         # Split on underscore / hyphen
         parts = re.split(r"[_\-]", raw)
         if len(parts) > 1:
@@ -1784,62 +1783,39 @@ def _expand_entity_search_terms(keywords: list[str], max_terms: int = 20) -> lis
     return expanded[:max_terms]
 
 
-def _score_entity_match(
-    row: dict[str, Any],
-    expanded_terms: list[str],
-    original_keywords: list[str],
-) -> int:
-    """Lightweight match-quality score for an entity_state row.
+def _entity_match_scorer(
+    expanded_terms: list[str], original_keywords: list[str],
+) -> Callable[[str | None, str | None, str | None], int]:
+    """Prepare the query once; SQLite ranks every eligible match before LIMIT."""
+    terms = [t.lower() for t in expanded_terms]
+    originals = {kw.lower() for kw in original_keywords}
+    tokens = {part for kw in originals for part in re.split(r"[_\-\s]+", kw)}
+    latin = {t for t in tokens.union(terms) if len(t) >= 3 and t.isascii()}
 
-    Higher is better.  Scoring rules (additive):
-    - +3 per expanded term that appears in ``entity_key``
-    - +2 per expanded term that appears in ``category``
-    - +1 per expanded term that appears in ``entity_value``
-    - +5 bonus when *all* Latin tokens derived from the original keywords are
-      present in ``entity_key`` (multi-term hit, e.g. both "server" and "port"
-      match "server_port")
-    - +10 bonus for an exact ``entity_key`` == original keyword match
-
-    The score intentionally ignores ``updated_at`` so that a newer but less
-    relevant row (e.g. ``server_host`` vs ``server_port`` for query
-    "服务器端口") does not displace the more relevant one.
-    """
-    key = (row.get("entity_key") or "").lower()
-    cat = (row.get("category") or "").lower()
-    value = str(row.get("entity_value") or "").lower()
-
-    score = 0
-    for t in expanded_terms:
-        tl = t.lower()
-        if tl in key:
-            score += 3
-        elif tl in cat:
-            score += 2
-        elif tl in value:
-            score += 1
-
-    # Multi-term bonus: all non-trivial Latin tokens from original keywords
-    # must each appear in the entity_key.
-    latin_tokens: list[str] = []
-    for kw in original_keywords:
-        for part in re.split(r"[_\-\s]+", kw):
-            tok = part.lower()
-            if len(tok) >= 3 and tok.isascii():
-                latin_tokens.append(tok)
-    # Also add any English alias tokens expanded from the original keywords
-    for t in expanded_terms:
-        tl = t.lower()
-        if len(tl) >= 3 and tl.isascii() and tl not in latin_tokens:
-            latin_tokens.append(tl)
-    if latin_tokens and all(tok in key for tok in latin_tokens):
-        score += 5
-
-    # Exact key match
-    for kw in original_keywords:
-        if kw.lower() == key:
-            score += 10
+    def score(entity_key: str | None, category: str | None, entity_value: str | None) -> int:
+        key, cat, value = ((field or "").lower() for field in (entity_key, category, entity_value))
+        quality = sum(3 if t in key else 2 if t in cat else 1 if t in value else 0 for t in terms)
+        return quality + 5 * bool(latin and all(t in key for t in latin)) + 10 * (key in originals)
 
     return score
+
+
+def _same_recall_scope(left: str, right: str) -> str:
+    """Join provenance only within one tenant, workspace and visibility."""
+    return (
+        f"{left}.tenant_id = {right}.tenant_id AND {left}.workspace_id = {right}.workspace_id "
+        f"AND COALESCE({left}.visibility, 'private') = COALESCE({right}.visibility, 'private')"
+    )
+
+
+def _literal_term_filter(columns: tuple[str, ...], terms: list[str]) -> tuple[str, list[str]]:
+    """Return a parenthesized disjunction of literal substring matches."""
+    clause = " OR ".join(f"{column} LIKE ? ESCAPE '!'" for column in columns)
+    params = []
+    for term in terms:
+        literal = term.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        params.extend([f"%{literal}%"] * len(columns))
+    return "(" + " OR ".join([clause] * len(terms)) + ")", params
 
 
 def search_entity_facts_by_keyword(
@@ -1870,57 +1846,34 @@ def search_entity_facts_by_keyword(
     expanded = _expand_entity_search_terms(clean)
     if not expanded:
         return []
-    like_clauses: list[str] = []
-    params: list[Any] = []
-    for kw in expanded[:16]:
-        like_clauses.append("(e.category LIKE ? OR e.entity_key LIKE ? OR e.entity_value LIKE ?)")
-        params.extend([f"%{kw}%", f"%{kw}%", f"%{kw}%"])
-    # Fetch a wider candidate set so the Python re-rank can find the best matches
-    # even when updated_at would otherwise push them below the SQL LIMIT cut.
-    fetch_limit = min(limit * 4, 80)
+    term_filter, params = _literal_term_filter(("e.category", "e.entity_key", "e.entity_value"), expanded)
     scope_clauses, scope_params = _build_scope_filters(
-        alias="e",
-        tenant_id=tenant_id,
-        workspace_id=workspace_id,
-        visibility=visibility,
+        alias="e", tenant_id=tenant_id, workspace_id=workspace_id, visibility=visibility,
     )
-    sql = (
-        """
-        SELECT
-            e.*,
-            m.content AS source_content,
-            m.thread_id AS source_thread_id,
-            COALESCE(m.timestamp, m.created_at) AS source_timestamp,
-            COALESCE(h.history_depth, 0) AS history_depth,
-            h.last_superseded_at
-        FROM entity_state e
-        LEFT JOIN memory_log m ON m.id = e.source_log_id
-        LEFT JOIN (
-            SELECT
-                category,
-                entity_key,
-                COUNT(*) AS history_depth,
-                MAX(superseded_at) AS last_superseded_at
-            FROM entity_state_history
-            GROUP BY category, entity_key
-        ) h ON h.category = e.category AND h.entity_key = e.entity_key
-        WHERE (
-        """
-        + " OR ".join(like_clauses)
-        + """
-        ) AND COALESCE(e.archived, 0) = 0
-          AND (e.will_expire_at IS NULL OR datetime(e.will_expire_at) > datetime('now'))
-        """
-        + (" AND " + " AND ".join(scope_clauses) if scope_clauses else "")
-        + """
-        ORDER BY e.updated_at DESC LIMIT ?
-        """
-    )
-    params.extend(scope_params)
-    params.append(fetch_limit)
+    where = " AND ".join([term_filter, *scope_clauses])
+    sql = f"""
+        WITH best AS (
+            SELECT e.*, mase_match(e.entity_key, e.category, e.entity_value) AS relevance
+            FROM entity_state e
+            WHERE {where} AND COALESCE(e.archived, 0) = 0
+              AND (e.will_expire_at IS NULL OR datetime(e.will_expire_at) > datetime('now'))
+            ORDER BY relevance DESC, e.updated_at DESC, e.category, e.entity_key, e.tenant_id, e.workspace_id
+            LIMIT ?
+        )
+        SELECT e.*, m.content AS source_content, m.thread_id AS source_thread_id,
+               COALESCE(m.timestamp, m.created_at) AS source_timestamp,
+               COUNT(h.id) AS history_depth, MAX(h.superseded_at) AS last_superseded_at
+        FROM best e
+        LEFT JOIN memory_log m ON m.id = e.source_log_id AND {_same_recall_scope("m", "e")}
+        LEFT JOIN entity_state_history h ON h.category = e.category AND h.entity_key = e.entity_key
+                                        AND {_same_recall_scope("h", "e")}
+        GROUP BY e.category, e.entity_key, e.tenant_id, e.workspace_id
+        ORDER BY e.relevance DESC, e.updated_at DESC, e.category, e.entity_key, e.tenant_id, e.workspace_id
+    """
     with closing(get_connection(db_path)) as conn:
+        conn.create_function("mase_match", 3, _entity_match_scorer(expanded, clean), deterministic=True)
         try:
-            rows = conn.execute(sql, params).fetchall()
+            rows = conn.execute(sql, [*params, *scope_params, max(0, limit)]).fetchall()
         except sqlite3.OperationalError:
             return []
     results: list[dict[str, Any]] = []
@@ -1936,15 +1889,9 @@ def search_entity_facts_by_keyword(
         d["retrieval_reason"] = (
             "current_state_fact_with_history" if d["history_depth"] else "current_state_fact"
         )
-        d["_match_score"] = _score_entity_match(d, expanded, clean)
-        if d["_match_score"] <= 0:
-            continue
+        d.pop("relevance")
         results.append(d)
-    # Primary sort: match quality (desc); tiebreaker: recency (desc).
-    results.sort(key=lambda r: (r["_match_score"], r.get("updated_at") or ""), reverse=True)
-    for r in results:
-        r.pop("_match_score", None)
-    return results[:limit]
+    return results
 
 
 def search_entity_fact_history_by_keyword(
@@ -1964,39 +1911,27 @@ def search_entity_fact_history_by_keyword(
     expanded = _expand_entity_search_terms(clean)
     if not expanded:
         return []
-    like_clauses: list[str] = []
-    params: list[Any] = []
-    for kw in expanded[:16]:
-        like_clauses.append(
-            "(h.category LIKE ? OR h.entity_key LIKE ? OR h.old_value LIKE ? OR h.new_value LIKE ?)"
-        )
-        params.extend([f"%{kw}%", f"%{kw}%", f"%{kw}%", f"%{kw}%"])
+    term_filter, params = _literal_term_filter(
+        ("h.category", "h.entity_key", "h.old_value", "h.new_value"), expanded,
+    )
     scope_clauses, scope_params = _build_scope_filters(
         alias="h",
         tenant_id=tenant_id,
         workspace_id=workspace_id,
         visibility=visibility,
     )
-    sql = (
-        """
-        SELECT
-            h.*,
-            m.content AS source_content,
-            m.thread_id AS source_thread_id,
-            COALESCE(m.timestamp, m.created_at) AS source_timestamp
+    where = " AND ".join([term_filter, *scope_clauses])
+    sql = f"""
+        SELECT h.*, m.content AS source_content, m.thread_id AS source_thread_id,
+               COALESCE(m.timestamp, m.created_at) AS source_timestamp
         FROM entity_state_history h
-        LEFT JOIN memory_log m ON m.id = h.source_log_id
-        WHERE
-        """
-        + " OR ".join(like_clauses)
-        + (" AND " + " AND ".join(scope_clauses) if scope_clauses else "")
-        + " ORDER BY h.superseded_at DESC, h.id DESC LIMIT ?"
-    )
-    params.extend(scope_params)
-    params.append(limit)
+        LEFT JOIN memory_log m ON m.id = h.source_log_id AND {_same_recall_scope("m", "h")}
+        WHERE {where}
+        ORDER BY h.superseded_at DESC, h.id DESC LIMIT ?
+    """
     with closing(get_connection(db_path)) as conn:
         try:
-            rows = conn.execute(sql, params).fetchall()
+            rows = conn.execute(sql, [*params, *scope_params, max(0, limit)]).fetchall()
         except sqlite3.OperationalError:
             return []
     results: list[dict[str, Any]] = []
@@ -2036,6 +1971,8 @@ def facts_first_recall(
     but is not used for entity_state (the LIKE search covers it via keywords).
     """
     del full_query  # reserved for future dense-retrieval integration
+    if limit <= 0:
+        return []
     facts = search_entity_facts_by_keyword(
         keywords,
         limit=limit,
@@ -2044,35 +1981,25 @@ def facts_first_recall(
         visibility=visibility,
         db_path=db_path,
     )
-    history = (
-        search_entity_fact_history_by_keyword(
-            keywords,
-            limit=limit,
-            tenant_id=tenant_id,
-            workspace_id=workspace_id,
-            visibility=visibility,
-            db_path=db_path,
+    remaining = limit - len(facts)
+    if remaining <= 0:
+        return facts
+    if include_history:
+        history = search_entity_fact_history_by_keyword(
+            keywords, limit=remaining, tenant_id=tenant_id, workspace_id=workspace_id,
+            visibility=visibility, db_path=db_path,
         )
-        if include_history
-        else []
-    )
+        facts.extend(history)
+        remaining -= len(history)
+        if not remaining:
+            return facts
     logs = search_event_log(
-        keywords,
-        limit=limit,
-        tenant_id=tenant_id,
-        workspace_id=workspace_id,
-        visibility=visibility,
-        db_path=db_path,
+        keywords, limit=remaining, tenant_id=tenant_id, workspace_id=workspace_id,
+        visibility=visibility, db_path=db_path,
     )
     for log_item in logs:
         log_item.setdefault("_source", "memory_log")
-    # Facts first; fill remaining slots with log results.
-    remaining = max(0, limit - len(facts))
-    if remaining == 0:
-        return facts[:limit]
-    history_slice = history[:remaining]
-    remaining -= len(history_slice)
-    return facts + history_slice + logs[:remaining]
+    return facts + logs
 
 
 def fetch_memory_rows(

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 # Ensure src/ is on sys.path for `from mase...` imports
@@ -147,6 +148,82 @@ class TestBuildFactSheetSourceMarkers:
 # ---------------------------------------------------------------------------
 
 class TestDbCoreFactsFirstRecall:
+    def test_older_best_match_survives_recent_partial_matches(self, tmp_path, monkeypatch):
+        from mase_tools.memory import db_core
+
+        monkeypatch.setenv("MASE_DB_PATH", str(tmp_path / "ranking.db"))
+        with closing(db_core.get_connection()) as conn, conn:
+            conn.executemany(
+                "INSERT INTO entity_state (category, entity_key, entity_value, updated_at) VALUES (?, ?, ?, ?)",
+                [("project_status", "server_port", "7123", "2020-01-01")]
+                + [("project_status", f"server_host_{i}", str(i), "2024-01-01") for i in range(90)],
+            )
+        for terms in (["SERVER_PORT"], ["服务器端口"], ["server", "port"]):
+            assert db_core.facts_first_recall(terms, limit=1)[0]["entity_value"] == "7123"
+
+    def test_mixed_language_question_keeps_the_named_entity(self, tmp_path, monkeypatch):
+        from mase_tools.memory import db_core
+
+        monkeypatch.setenv("MASE_DB_PATH", str(tmp_path / "mixed.db"))
+        with closing(db_core.get_connection()) as conn, conn:
+            conn.executemany(
+                "INSERT INTO entity_state (category, entity_key, entity_value, updated_at) "
+                "VALUES ('general_facts', ?, ?, ?)",
+                [("orion7_version", "2.4", "2020-01-01"), ("vega_version", "8.2", "2025-01-01"),
+                 ("orion7_host", "local", "2025-01-01")],
+            )
+        hits = db_core.facts_first_recall(["请问Orion7的版本是多少"], limit=1)
+        assert hits[0]["entity_value"] == "2.4"
+
+    def test_history_and_correction_depth_belong_to_the_selected_scope(self, tmp_path, monkeypatch):
+        from mase_tools.memory import db_core
+
+        monkeypatch.setenv("MASE_DB_PATH", str(tmp_path / "scope.db"))
+        own = dict(tenant_id="alpha", workspace_id="one", visibility="private")
+        db_core.upsert_entity_fact("general_facts", "release_ring", "stable", **own)
+        for other in (
+            dict(own, tenant_id="beta"), dict(own, workspace_id="two"),
+        ):
+            for value in ("preview", "canary"):
+                db_core.upsert_entity_fact("general_facts", "release_ring", value, **other)
+
+        terms = ["release_ring", "canary"]
+        hits = db_core.facts_first_recall(terms, include_history=True, **own)
+        assert [(hit["_source"], hit.get("history_depth")) for hit in hits] == [("entity_state", 0)]
+        assert hits[0]["last_superseded_at"] is None and hits[0]["conflict_status"] == "stable"
+
+        db_core.upsert_entity_fact("general_facts", "release_ring", "nightly", **own)
+        current, past = db_core.facts_first_recall(terms, include_history=True, **own)
+        assert current["history_depth"] == 1 and current["last_superseded_at"]
+        assert (past["old_value"], past["new_value"]) == ("stable", "nightly")
+
+    def test_provenance_respects_visibility_and_keywords_are_literal(self, tmp_path, monkeypatch):
+        from mase_tools.memory import db_core
+
+        monkeypatch.setenv("MASE_DB_PATH", str(tmp_path / "provenance.db"))
+        private = db_core.add_event_log("one", "user", "a private note", visibility="private")
+        shared = db_core.add_event_log("two", "user", "a shared note", visibility="shared")
+        for key, source in (("target", private), ("control", shared)):
+            for value in ("7500", "75%"):
+                db_core.upsert_entity_fact("general_facts", key, value, source_log_id=source, visibility="shared")
+        hits = db_core.facts_first_recall(["75%"], include_history=True, visibility="shared")
+        assert len(hits) == 4
+        for hit in hits:
+            assert hit["source_content"] == ("a shared note" if hit["entity_key"] == "control" else None)
+        # Only the history has the old value 7500; the % in the query is literal.
+        assert db_core.search_entity_fact_history_by_keyword(["750%"], visibility="shared") == []
+
+    def test_chinese_log_recall_preserves_fts_hits_and_fills_with_literal_evidence(self, tmp_path, monkeypatch):
+        from mase_tools.memory import db_core
+
+        monkeypatch.setenv("MASE_DB_PATH", str(tmp_path / "events.db"))
+        short = db_core.add_event_log("a", "user", "预算", workspace_id="one")
+        detail = db_core.add_event_log("a", "user", "本月预算为两万元", workspace_id="one")
+        db_core.add_event_log("b", "user", "本月预算为三万元", workspace_id="two")
+        hits = db_core.facts_first_recall(["预算"], workspace_id="one", limit=2)
+        assert [hit["id"] for hit in hits] == [short, detail]
+        assert db_core.facts_first_recall(["%"], workspace_id="one") == []
+
     def test_entity_facts_precede_log_in_recall(self, tmp_path, monkeypatch):
         monkeypatch.setenv("MASE_DB_PATH", str(tmp_path / "unified.db"))
         # Force schema re-init for fresh path

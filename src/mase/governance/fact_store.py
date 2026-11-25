@@ -260,17 +260,21 @@ def _find_duplicate(
         SELECT f.* FROM facts f
         JOIN fact_evidence fe ON fe.fact_id = f.fact_id
         JOIN evidence_spans es ON es.evidence_id = fe.evidence_id
-        WHERE f.subject = ? AND f.predicate = ? AND f.object = ?
-          AND f.tenant_id = ? AND f.workspace_id = ?
+        WHERE f.entity_id = ? AND f.claim_type = ?
+          AND f.subject = ? AND f.predicate = ? AND f.object = ?
+          AND f.tenant_id = ? AND f.workspace_id = ? AND f.visibility = ?
           AND f.status IN ('active', 'quarantined')
           AND es.quote_hash = ?
         """,
         (
+            contract.entity_id,
+            contract.claim_type,
             contract.subject,
             contract.predicate,
             contract.object_value,
             contract.tenant_id,
             contract.workspace_id,
+            contract.visibility,
             quote_hash,
         ),
     ).fetchall()
@@ -283,14 +287,22 @@ def _find_duplicate(
 def _same_key_active_rows(
     cursor: Any, contract: FactContract, scope: str | None
 ) -> list[Any]:
-    """同 (subject, predicate, scope, tenant, workspace) 的现存 active 事实行。"""
+    """同实体、claim_type、键、限定 scope 和可见命名空间的 active 事实行。"""
     rows = cursor.execute(
         """
         SELECT fact_id, object, qualifiers_json FROM facts
-        WHERE subject = ? AND predicate = ? AND tenant_id = ? AND workspace_id = ?
-          AND status = 'active'
+        WHERE entity_id = ? AND claim_type = ? AND subject = ? AND predicate = ?
+          AND tenant_id = ? AND workspace_id = ? AND visibility = ? AND status = 'active'
         """,
-        (contract.subject, contract.predicate, contract.tenant_id, contract.workspace_id),
+        (
+            contract.entity_id,
+            contract.claim_type,
+            contract.subject,
+            contract.predicate,
+            contract.tenant_id,
+            contract.workspace_id,
+            contract.visibility,
+        ),
     ).fetchall()
     return [row for row in rows if _scope_of(row["qualifiers_json"]) == scope]
 
@@ -499,7 +511,7 @@ def get_fact(
         cursor = conn.cursor()
         cursor.execute(
             "UPDATE facts SET status = ?, updated_at = ? "
-            "WHERE fact_id = ? AND status = 'active' AND valid_to IS NOT NULL AND valid_to < ?",
+            "WHERE fact_id = ? AND status = 'active' AND valid_to IS NOT NULL AND julianday(valid_to) < julianday(?)",
             (FactStatus.EXPIRED, utc_now(), fact_id, utc_now()),
         )
         row = cursor.execute("SELECT * FROM facts WHERE fact_id = ?", (fact_id,)).fetchone()
@@ -553,7 +565,7 @@ def list_facts(
     with closing(get_connection(db_path)) as conn, conn:
         conn.execute(
             "UPDATE facts SET status = ?, updated_at = ? "
-            "WHERE status = 'active' AND valid_to IS NOT NULL AND valid_to < ?",
+            "WHERE status = 'active' AND valid_to IS NOT NULL AND julianday(valid_to) < julianday(?)",
             (FactStatus.EXPIRED, utc_now(), utc_now()),
         )
         rows = conn.execute(
@@ -606,7 +618,7 @@ def expire_due_facts(*, now: str | None = None, db_path: str | Path | None = Non
         cursor = conn.cursor()
         cursor.execute(
             "UPDATE facts SET status = ?, updated_at = ? "
-            "WHERE status = 'active' AND valid_to IS NOT NULL AND valid_to < ?",
+            "WHERE status = 'active' AND valid_to IS NOT NULL AND julianday(valid_to) < julianday(?)",
             (FactStatus.EXPIRED, stamp, stamp),
         )
         return int(cursor.rowcount)
@@ -624,7 +636,7 @@ def approve_fact(
     with closing(get_connection(db_path)) as conn, conn:
         cursor = conn.cursor()
         row = cursor.execute(
-            "SELECT status, observed_at FROM facts WHERE fact_id = ?", (fact_id,)
+            "SELECT * FROM facts WHERE fact_id = ?", (fact_id,)
         ).fetchone()
         if row is None:
             return False, f"fact {fact_id} 不存在"
@@ -634,7 +646,7 @@ def approve_fact(
             """
             SELECT COUNT(*) AS n FROM evidence_spans es
             JOIN fact_evidence fe ON fe.evidence_id = es.evidence_id
-            WHERE fe.fact_id = ? AND es.span_start IS NOT NULL
+            WHERE fe.fact_id = ? AND es.span_start >= 0 AND es.span_end > es.span_start
             """,
             (fact_id,),
         ).fetchone()
@@ -645,7 +657,16 @@ def approve_fact(
             "SELECT to_fact_id FROM fact_edges WHERE from_fact_id = ? AND edge_type = 'conflicts_with'",
             (fact_id,),
         ).fetchall()
+        # Persistent pre-fix edges are not authority to modify another identity.
+        same_key_ids = {
+            str(item["fact_id"])
+            for item in _same_key_active_rows(
+                cursor, FactContract.from_row(row), _scope_of(row["qualifiers_json"])
+            )
+        }
         for opponent in opponents:
+            if str(opponent["to_fact_id"]) not in same_key_ids:
+                continue
             cursor.execute(
                 "UPDATE facts SET status = ?, updated_at = ?, valid_to = ? "
                 "WHERE fact_id = ? AND status = 'active'",

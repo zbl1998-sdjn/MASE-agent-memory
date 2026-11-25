@@ -21,11 +21,11 @@ import math
 import os
 import re
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 try:  # 可选依赖；缺失时回退到内置 BM25。
-    from rank_bm25 import BM25Okapi  # type: ignore
+    from rank_bm25 import BM25Okapi
     _HAS_RANK_BM25 = True
 except Exception:  # pragma: no cover - exercised only when lib missing
     _HAS_RANK_BM25 = False
@@ -34,7 +34,7 @@ except Exception:  # pragma: no cover - exercised only when lib missing
 _TEMPORAL_CUES_RECENT = (
     "yesterday", "today", "last night", "this morning", "recently",
     "just now", "a moment ago", "earlier today",
-    "昨天", "今天", "刚才", "刚刚", "最近", "今早", "今晚",
+    "前天", "昨天", "今天", "刚才", "刚刚", "最近", "今早", "今晚",
 )
 _TEMPORAL_CUES_WEEK = (
     "last week", "this week", "past week", "few days ago",
@@ -63,24 +63,78 @@ def _tokenize(text: str) -> list[str]:
     return tokens + cjk
 
 
+def _has_temporal_cue(query: str, *cues: str) -> bool:
+    """Match English words/phrases and CJK cues without substring false positives."""
+    lowered = query.lower()
+    return any(
+        bool(re.search(r"(?<!\w)" + re.escape(cue) + r"(?!\w)", lowered))
+        if cue.isascii() else cue in lowered
+        for cue in cues
+    )
+
+
 def _detect_temporal_window(query: str) -> tuple[str | None, timedelta | None]:
     """返回时间线索类型与目标窗口；无时间线索时 cue_kind 为 None。"""
     if not query:
         return None, None
     q = query.lower()
     for cue in _TEMPORAL_CUES_RECENT:
-        if cue in q:
+        if _has_temporal_cue(q, cue):
             return "recent", timedelta(days=2)
     for cue in _TEMPORAL_CUES_WEEK:
-        if cue in q:
+        if _has_temporal_cue(q, cue):
             return "week", timedelta(days=7)
     for cue in _TEMPORAL_CUES_MONTH:
-        if cue in q:
+        if _has_temporal_cue(q, cue):
             return "month", timedelta(days=31)
+    if _has_temporal_cue(q, "tomorrow", "tonight", "next week", "next month", "明天", "今晚", "下周", "下个月"):
+        return "future", timedelta(days=31)
     for cue in _TEMPORAL_CUES_GENERIC:
-        if cue in q:
+        if _has_temporal_cue(q, cue):
             return "generic", timedelta(days=30)
     return None, None
+
+
+def _calendar_intervals(query: str, reference: datetime) -> tuple[tuple[datetime, datetime], ...]:
+    """Resolve explicit calendar cues in the query timezone; naive times mean UTC."""
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    day = reference.replace(hour=0, minute=0, second=0, microsecond=0)
+    week = day - timedelta(days=day.weekday())
+    month = day.replace(day=1)
+    previous_month = (month - timedelta(days=1)).replace(day=1)
+    next_month = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
+    following_month = (next_month.replace(day=28) + timedelta(days=4)).replace(day=1)
+    q = query.lower()
+    intervals: list[tuple[datetime, datetime]] = []
+
+    def has(*cues: str) -> bool:
+        return _has_temporal_cue(q, *cues)
+
+    if has("day before yesterday", "前天"):
+        intervals.append((day - timedelta(days=2), day - timedelta(days=1)))
+        q = q.replace("day before yesterday", "").replace("前天", "")
+    if has("yesterday", "昨天"):
+        intervals.append((day - timedelta(days=1), day))
+    if has("today", "this morning", "今天", "今早"):
+        intervals.append((day, day + timedelta(days=1)))
+    if has("tonight", "今晚"):
+        intervals.append((day.replace(hour=18), day + timedelta(days=1)))
+    if has("tomorrow", "明天"):
+        intervals.append((day + timedelta(days=1), day + timedelta(days=2)))
+    if has("last week", "上周"):
+        intervals.append((week - timedelta(days=7), week))
+    if has("this week", "本周", "这周"):
+        intervals.append((week, week + timedelta(days=7)))
+    if has("next week", "下周"):
+        intervals.append((week + timedelta(days=7), week + timedelta(days=14)))
+    if has("last month", "上个月"):
+        intervals.append((previous_month, month))
+    if has("this month", "本月", "这个月"):
+        intervals.append((month, next_month))
+    if has("next month", "下个月"):
+        intervals.append((next_month, following_month))
+    return tuple(intervals)
 
 
 def _coerce_timestamp(value: Any) -> datetime | None:
@@ -91,7 +145,7 @@ def _coerce_timestamp(value: Any) -> datetime | None:
         return value
     if isinstance(value, int | float):
         try:
-            return datetime.fromtimestamp(float(value))
+            return datetime.fromtimestamp(float(value), tz=timezone.utc)
         except (OverflowError, OSError, ValueError):
             return None
     if isinstance(value, str):
@@ -181,17 +235,29 @@ def _temporal_score(
     cand_ts: datetime | None,
     query_time: datetime | None,
     target_window: timedelta | None,
+    intervals: tuple[tuple[datetime, datetime], ...] = (),
+    allow_future: bool = False,
 ) -> float:
     if cand_ts is None or query_time is None:
         return 0.0
-    delta = abs((query_time - cand_ts).total_seconds())
+    reference = query_time if query_time.tzinfo is not None else query_time.replace(tzinfo=timezone.utc)
+    timestamp = cand_ts if cand_ts.tzinfo is not None else cand_ts.replace(tzinfo=timezone.utc)
+    timestamp = timestamp.astimezone(reference.tzinfo)
+    if intervals:
+        # Calendar selection is directional. A future timestamp receives a boost
+        # only when the query explicitly names a future interval.
+        return float(any(
+            start <= timestamp < end and (timestamp <= reference or start > reference or allow_future)
+            for start, end in intervals
+        ))
+    delta = (reference - timestamp).total_seconds()
+    if delta < 0:
+        return 0.0
     if target_window is not None:
-        # 命中问题暗示时间窗的候选给满分，窗外按指数衰减。
         window_s = max(target_window.total_seconds(), 1.0)
         if delta <= window_s:
             return 1.0
         return math.exp(-(delta - window_s) / window_s)
-    # 无明确时间线索时，只给温和的新近度偏置（半衰期约 30 天）。
     half_life = 30 * 24 * 3600.0
     return math.exp(-delta / half_life) * 0.5
 
@@ -262,12 +328,15 @@ class HybridReranker:
         dense_raw = [float(c.get("score") or 0.0) for c in candidates]
 
         cue_kind, window = _detect_temporal_window(query or "")
-        effective_query_time = query_time or (datetime.now() if cue_kind else None)
+        effective_query_time = query_time or (datetime.now(timezone.utc) if cue_kind else None)
+        intervals = _calendar_intervals(query or "", effective_query_time) if effective_query_time else ()
         temporal_raw = [
             _temporal_score(
                 _coerce_timestamp(c.get("timestamp") or c.get("ts") or c.get("created_at")),
                 effective_query_time,
                 window,
+                intervals,
+                allow_future=_has_temporal_cue(query or "", "tonight", "今晚"),
             )
             for c in candidates
         ]

@@ -33,6 +33,11 @@ from .mode_selector import (
 from .models import PlannerSnapshot
 from .reasoning_engine import build_reasoning_workspace
 from .router import ROUTER_SYSTEM
+from .source_grounded_generation import (
+    extract_source_only_answer,
+    long_memory_source_only_enabled,
+    source_grounded_system_prompt,
+)
 from .topic_threads import detect_text_language
 
 
@@ -184,6 +189,9 @@ class EngineExecutionMixin:
             return "off"
         if is_long_memory() and lme_qtype_routing_enabled() and lme_question_type() in {"single-session-preference", "multi-session"}:
             return "split"
+        # Respect explicit preferences above; source-only otherwise remains a single call.
+        if long_memory_source_only_enabled(executor_mode):
+            return "off"
         workspace = build_reasoning_workspace(user_question, fact_sheet)
         if workspace.verifier_action == "verify":
             return "verify"
@@ -193,6 +201,8 @@ class EngineExecutionMixin:
 
     def _build_instruction_package(self, user_question: str, fact_sheet: str, planner: PlannerSnapshot) -> str:
         """合并 planner 与 reasoning workspace，形成 executor 可读的额外指令包。"""
+        if long_memory_source_only_enabled():
+            return ""
         workspace = build_reasoning_workspace(user_question, fact_sheet)
         parts = [f"Planner:\n{planner.text}", workspace.to_text()]
         return "\n\n".join(part for part in parts if part.strip())
@@ -253,8 +263,12 @@ class EngineExecutionMixin:
         主调用先得到 draft answer；`verify` 再走校验模式，`split` 再走泛化/汇总
         模式。每条路径最后都回到同一套答案抽取函数，避免不同模式输出格式漂移。
         """
-        del allow_general_knowledge, task_type, use_memory, memory_heat, executor_role
+        del allow_general_knowledge, use_memory, memory_heat, executor_role
         mode = select_executor_mode(user_question, fact_sheet)
+        source_only = long_memory_source_only_enabled(mode, task_type)
+        source_prompt = source_grounded_system_prompt(detect_text_language(user_question)) if source_only else None
+        if source_only:
+            instruction_package = ""
         effective_collaboration = collaboration_mode or self._select_collaboration_mode(user_question, fact_sheet, mode)
         prompt = self._executor_prompt(user_question, fact_sheet, instruction_package=instruction_package)
         try:
@@ -262,6 +276,7 @@ class EngineExecutionMixin:
                 "executor",
                 messages=[{"role": "user", "content": prompt}],
                 mode=mode,
+                **({"override_system_prompt": source_prompt} if source_only else {}),
             )
         except Exception as error:
             error_text = str(error).lower()
@@ -284,9 +299,13 @@ class EngineExecutionMixin:
                 "executor",
                 messages=[{"role": "user", "content": prompt}],
                 mode=mode,
+                **({"override_system_prompt": source_prompt} if source_only else {}),
             )
         content = str((response.get("message") or {}).get("content") or "")
-        draft_answer = self._extract_answer(mode, content, user_question, fact_sheet)
+        draft_answer = (
+            extract_source_only_answer(content) if source_only
+            else self._extract_answer(mode, content, user_question, fact_sheet)
+        )
         if effective_collaboration == "verify":
             # verifier 只复核 draft，不重新选择检索证据；这样回答仍可追溯到同一张
             # fact sheet。
@@ -305,9 +324,15 @@ class EngineExecutionMixin:
                     }
                 ],
                 mode=verify_mode,
+                **({"override_system_prompt": source_grounded_system_prompt(
+                    detect_text_language(user_question), revision=True
+                )} if source_only else {}),
             )
             verified_content = str((verify_response.get("message") or {}).get("content") or "").strip()
-            final_ans = self._extract_answer(verify_mode, verified_content or draft_answer, user_question, fact_sheet)
+            final_ans = (
+                extract_source_only_answer(verified_content or draft_answer) if source_only
+                else self._extract_answer(verify_mode, verified_content or draft_answer, user_question, fact_sheet)
+            )
             return final_ans
         if effective_collaboration == "split":
             # split 让 generalizer 在 draft 基础上整理表达，主要服务多会话偏好题；
@@ -327,9 +352,15 @@ class EngineExecutionMixin:
                     }
                 ],
                 mode=generalizer_mode,
+                **({"override_system_prompt": source_grounded_system_prompt(
+                    detect_text_language(user_question), revision=True
+                )} if source_only else {}),
             )
             final_content = str((final_response.get("message") or {}).get("content") or "").strip()
-            return self._extract_answer(generalizer_mode, final_content or draft_answer, user_question, fact_sheet)
+            return (
+                extract_source_only_answer(final_content or draft_answer) if source_only
+                else self._extract_answer(generalizer_mode, final_content or draft_answer, user_question, fact_sheet)
+            )
         return draft_answer
 
     def summarize_interaction(self, user_question: str, assistant_response: str) -> str:

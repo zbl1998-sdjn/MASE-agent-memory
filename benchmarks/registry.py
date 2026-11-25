@@ -211,7 +211,8 @@ def _load_with_adapter(
     split: str | None,
     sample_limit: int | None,
 ) -> list[BenchmarkSample]:
-    if path and Path(path).exists():
+    if path:
+        # An explicit local source must never silently select a different dataset.
         records = _load_local_records(path)
         if sample_limit is not None:
             records = records[:sample_limit]
@@ -276,8 +277,11 @@ def _load_longbench_v2(name: str, path: str | None = None, config: str | None = 
     del split
     candidates: list[Path] = []
     if path:
-        candidates.append(Path(path))
-    if hf_hub_download is not None:
+        local_path = Path(path)
+        if not local_path.exists():
+            raise FileNotFoundError(f"Local benchmark path does not exist: {path}")
+        candidates.append(local_path)
+    elif hf_hub_download is not None:
         try:
             local = hf_hub_download(repo_id="THUDM/LongBench-v2", filename="data.json", repo_type="dataset")
             candidates.append(Path(local))
