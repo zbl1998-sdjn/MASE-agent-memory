@@ -24,8 +24,8 @@ contribution of the architecture itself.
 > v0.16 复测(scripts/run_lveval_en_iter5.py,60.9min,同协议同模型标签):五切片零回退,
 > 128k +6.0pp / 256k +3.2pp——4 月至今检索路径演进(fact sheet/notetaker/mode_selector)的红利。
 > 裸基线未重跑:256k 内容结构性超出 32k 原生窗口,该失败与模型 blob 版本无关。
-> 另:NoLiMa **ONLYDirect**(字面直接档)32k 同日复测 MASE chunked **96.43%**(54/56)
-> vs 真裸基线 **0.0%**(0/56,任务 ≈36-40k qwen tokens 超出原生窗口,逐例截断记账)。
+> 另:NoLiMa **ONLYDirect**(字面直接档)32k MASE chunked 公开口径 **60.71%**(34/56,2026-04-19 跑分;2026-11-07 决定以此为准)。
+> 2026-07-07 v0.16 复测得 96.43%(54/56)、裸基线 0.0%(0/56,任务 ≈36-40k qwen tokens 超出原生窗口,逐例截断记账),降为诊断记录,不作公开头条。
 > 档位如实:ONLYDirect 问句与针字面重叠,关键词检索的主场,证明的是窗口突破而非潜在
 > 联想;NoLiMa 反字面招牌档(onehop/twohop/Hard)关键词系统为 **0%**——2026-07-07
 > v0.16 同协议复测 272 例全零(needle_set 0/116、hard 0/20,@16k 与 @32k 各一轮),

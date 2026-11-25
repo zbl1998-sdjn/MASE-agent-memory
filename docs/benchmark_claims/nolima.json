@@ -8,6 +8,8 @@
       "metric": "accuracy",
       "config_profile": "published-local-default",
       "run_date": "2026-07-07",
+      "publishable_headline": false,
+      "note": "2026-07-07 v0.16 refresh (54/56). Diagnostic record only: public NoLiMa 32k literal-tier figure follows the owner decision of 2026-11-07 (60.71%, lane legacy_2026_04_local_32k).",
       "evidence": [
         {
           "path": "docs/benchmark_claims/evidence/nolima_32k_v016_refresh_summary.json",
@@ -21,8 +23,7 @@
       "sample_count": 56,
       "metric": "accuracy",
       "config_profile": "published-local-default",
-      "publishable_headline": false,
-      "note": "2026-04-19 legacy run (v0.5-era code); its 1.79% naked baseline was a truncation artifact of the pre-2026-04-28 runner — see integrity_forensics_2026_07_07 in the refresh evidence",
+      "note": "Public headline lane per owner decision 2026-11-07 (60.71%, 34/56). 2026-04-19 run (v0.5-era code); the 1.79% naked baseline is disputed as a truncation artifact of the pre-2026-04-28 runner - see integrity_forensics_2026_07_07 in the refresh evidence (lane published_local_32k, 96.43%, kept as diagnostic).",
       "evidence": [
         {
           "path": "docs/benchmark_claims/evidence/nolima_32k_summary.json",
