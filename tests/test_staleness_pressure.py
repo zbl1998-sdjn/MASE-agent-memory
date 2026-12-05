@@ -107,7 +107,11 @@ def test_seed_and_compilation_share_as_of(
         }
     assert timestamps == {expected_stamp}
     assert fact[0] == expected_stamp
-    assert datetime.fromisoformat(fact[1]) - datetime.fromisoformat(fact[0]) == timedelta(days=7)
+    assert (
+        datetime.fromisoformat(fact[1].replace("Z", "+00:00"))
+        - datetime.fromisoformat(fact[0].replace("Z", "+00:00"))
+        == timedelta(days=7)
+    )
     assert fresh == {"ttl_correct": True, "stale_leak": False}
     assert expired == {"ttl_correct": True, "stale_leak": False}
 

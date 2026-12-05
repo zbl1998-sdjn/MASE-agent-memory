@@ -20,6 +20,7 @@
 - **长记忆来源上下文修复(F01/F03/F04/F05)**:查询与文档词形归一一致;LongMemEval 会话日期保留时分与时区偏移以修正同日会话排序;紧凑窗口对齐句界保留否定与条件前提;终轮预算充裕时将紧凑片段还原为完整证据片段
 - **生成与多路检索加固(R1b #3/#8/#9)**:最终 executor 答案因长度截断(`done_reason=length`)时自动翻倍上限重试一次(≤1024,`MASE_LONG_MEMORY_LENGTH_RETRY=0` 可关,调用账本记录 `answer_truncated`);multipass 查询改写保留年份/数量/负号,临时失败不再写入永久缓存,截断 HyDE 保留关键词
 - **公开基准口径修正**:NoLiMa 32k 字面直接档(`ONLYDirect`)头条统一为 `60.71% (34/56)`(基线 `1.79%`)
+- **Python 3.10 ISO-8601 解析兼容**:`source_memory_context._date` 补齐紧凑日期/`YYYY-Www-D`/无冒号时区偏移兼容归一化,`test_staleness_pressure` 补齐 `Z` 后缀转换,消除 py3.10 与 py3.12 矩阵差异
 
 ### Removed
 - **仓库结构瘦身与历史文档归档**:移除 56 个零入边文件(旧符号计数快照 `tools_analysis.json`、10 份 launch-kit 草稿、5 份面试/学习笔记、20 份已落地的历史 superpowers 计划与规格、20 个一次性调试脚本);历史冲刺与 V2 早期文档迁入 `docs/archive/`;`legacy_archive/` 与根目录 18 个兼容 shim 保持不变

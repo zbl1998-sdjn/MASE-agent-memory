@@ -135,6 +135,19 @@ def _source_text(row: Mapping[str, Any]) -> str:
     return text
 
 
+def _parse_iso_compat(text: str) -> datetime:
+    """Parse ISO-8601 forms supported by Python 3.11+ uniformly across Python 3.10+."""
+    iso = re.sub(r"[Zz]$", "+00:00", text)
+    iso = re.sub(r"([T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)\s*([+-]\d{2})(\d{2})$", r"\1\2:\3", iso)
+    if re.fullmatch(r"\d{8}", iso):
+        iso = f"{iso[:4]}-{iso[4:6]}-{iso[6:8]}"
+    week_match = re.fullmatch(r"(\d{4})-?W(\d{2})-?([1-7])", iso)
+    if week_match is not None:
+        year, week, day = (int(part) for part in week_match.groups())
+        return datetime.fromisocalendar(year, week, day)
+    return datetime.fromisoformat(iso)
+
+
 def _date(value: Any) -> datetime | None:
     if not value:
         return None
@@ -143,7 +156,7 @@ def _date(value: Any) -> datetime | None:
     else:
         text = str(value).strip()
         try:
-            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            parsed = _parse_iso_compat(text)
         except ValueError:
             match = re.search(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b", text)
             if match is None:
@@ -156,9 +169,11 @@ def _date(value: Any) -> datetime | None:
                     if clock is None:
                         return None
                     hour, minute, second, offset = clock.groups()
+                    tz = (offset or "").replace("Z", "+00:00")
+                    if re.fullmatch(r"[+-]\d{4}", tz):
+                        tz = f"{tz[:3]}:{tz[3:]}"
                     parsed = datetime.fromisoformat(
-                        f"{parsed.date().isoformat()}T{int(hour):02d}:{minute}:{second or '00'}"
-                        f"{(offset or '').replace('Z', '+00:00')}"
+                        f"{parsed.date().isoformat()}T{int(hour):02d}:{minute}:{second or '00'}{tz}"
                     )
             except ValueError:
                 return None
