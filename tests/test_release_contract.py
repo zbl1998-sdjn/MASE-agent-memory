@@ -61,8 +61,23 @@ def _write_wheel(path: Path, *, version: str) -> None:
         )
 
 
-def test_current_repository_matches_documented_historical_exception() -> None:
+def test_current_repository_matches_unified_release_contract() -> None:
     report = evaluate_repository(ROOT)
+
+    assert report.ok, report.errors
+    assert report.status == "unified"
+    assert report.package_version == report.changelog_version
+    assert tuple(int(part) for part in report.package_version.split(".")) >= (0, 19, 0)
+
+
+def test_documented_historical_exception_is_preserved(tmp_path: Path) -> None:
+    _write_repository(
+        tmp_path,
+        package_version="0.4.0",
+        changelog_version="0.18.0",
+    )
+
+    report = evaluate_repository(tmp_path)
 
     assert report.ok, report.errors
     assert report.status == "historical_exception"

@@ -13,12 +13,12 @@ release and does not authorize changing a version, tag, or GitHub Release.
 | Frontend package | `frontend/package.json` | It is private and independently versioned; it does not determine the Python/project release. |
 | Machine-readable policy | `docs/release_contract.json` | Records the transition point and the only accepted historical exception. |
 
-The repository currently has an intentional, documented historical exception:
-the Python distribution metadata is `0.4.0`, while the newest changelog entry
-and project tag are `0.18.0` / `v0.18.0`. Existing tags are historical facts;
-they must not be rewritten merely to make the numbers look aligned. The exact
-unified boundary is declared in `docs/release_contract.json`; selecting the next
-release version still requires human approval.
+Starting with `0.19.0`, the Python distribution metadata (`pyproject.toml`
+`[project].version`) and the latest numeric heading in `CHANGELOG.md` are
+unified on the same version. Prior `v0.5.0`–`v0.18.0` tags advanced while
+`pyproject.toml` remained at `0.4.0`; that historical exception is preserved in
+`docs/release_contract.json` without rewriting published tag history. Selecting
+any subsequent release version still requires human approval.
 
 ## Pre-release procedure
 

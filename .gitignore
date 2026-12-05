@@ -17,6 +17,8 @@ build/
 .vscode/
 .idea/
 .claude/
+.codex/
+.agents/
 *.swp
 *.swo
 *~

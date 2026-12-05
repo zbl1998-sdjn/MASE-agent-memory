@@ -1,21 +1,31 @@
 # Changelog
 
-## [Unreleased] — 2026-10-23 — 准确率 R4 轮:长记忆缺陷修复 + 两项默认关闭杠杆 + 仓库瘦身(评测结果 PENDING_EXTERNAL)
+## [0.19.0] — 2026-12-05 — 版本契约首次统一(pyproject=CHANGELOG=0.19.0);上下文预算/运行时档位/来源锚定生成/双时态图落地;准确率 R4 缺陷修复与仓库瘦身合流
 
 ### Added
-- `MASE_LONG_MEMORY_DATE_TAGS=1`(默认关):长记忆来源片段头追加 `iso`/`weekday`/`days_before_question`(或 `days_after_question`),reader 提示末尾加一段使用说明;关闭时输出逐字节不变
-- `MASE_LONG_MEMORY_ABSTENTION_RETRY=1`(默认关):仅当首次输出为标准拒答句时,同一证据换"逐条列出→计算→`FINAL:`"提示二次作答一次(输出上限 ≤768);无有效 FINAL、仍拒答或异常均保留原拒答
+- **运行时控制与能力权威清单(P0/P1)**:
+  - `runtime_profiles.py` 四套显式运行时配置档位 + `python -m mase capabilities` 机器可读能力清单(`docs/CAPABILITIES.md`),显式区分 `implemented` / `adapter_only` / `not_implemented` / `PENDING_EXTERNAL`
+  - `context_budget.py` 显式上下文预算核算与裁剪守卫
+  - `source_memory_context.py` 与 `source_grounded_generation.py`:来源锚定的长记忆片段组装与生成链路
+  - `hierarchical_document.py`:确定性 Markdown 章节层级路由、全局精确证据偏移与受治理文档声明准入
+  - `governance/temporal_graph.py` 与 `contracts/memory.py`:双时态(`valid_time` / `system_time`)SQLite 事实关系图与统一 `MemoryScope` 租户/工作区/可见性隔离
+  - `benchmarks/longmemeval_v2_adapter.py`:官方 LongMemEval-V2 Memory 接口本地评测适配器(`adapter_only`,不冒充跑分结果)
+- **发布版本契约统一**:新增 `docs/release_contract.json` 与 `scripts/check_release_contract.py`(纳入 quick/full 质量闸),自 `0.19.0` 起强制 `pyproject.toml` `[project].version`、`CHANGELOG.md` 首个数值标题与构建产物元数据严格一致,终结此前 `0.4.0` 与 `0.18.0` 的历史断层
+- **准确率 R4 两项默认关闭研究开关**:
+  - `MASE_LONG_MEMORY_DATE_TAGS=1`(默认关):长记忆来源片段头追加确定性 `iso`/`weekday`/`days_before_question`(或 `days_after_question`)标注;关闭时输出逐字节不变
+  - `MASE_LONG_MEMORY_ABSTENTION_RETRY=1`(默认关):首次输出为标准拒答句时基于同一证据执行受限二次核验(`FINAL:`,上限 ≤768);无有效结论或异常均保留原拒答
+- 测试套件扩展至 **1,594** 项快速门禁测试通过(`pytest -m "not integration and not slow"`)
 
 ### Fixed
-- 长记忆来源上下文:查询与文档词形归一一致;LongMemEval 日期保留时分与偏移使同日会话排序正确;紧凑片段在终轮预算足够时可扩展回完整片段;紧凑窗口对齐句界以保留否定/条件前提
-- 最终 executor 答案被输出上限截断(`done_reason=length`)时重试一次(上限翻倍,≤1024),`MASE_LONG_MEMORY_LENGTH_RETRY=0` 恢复旧行为;调用日志记录 `answer_truncated`
-- multipass 查询改写清洗保留年份/数量/负号,改写与 HyDE 的临时失败不再进永久缓存,被截断的 HyDE 保留关键词
+- **长记忆来源上下文修复(F01/F03/F04/F05)**:查询与文档词形归一一致;LongMemEval 会话日期保留时分与时区偏移以修正同日会话排序;紧凑窗口对齐句界保留否定与条件前提;终轮预算充裕时将紧凑片段还原为完整证据片段
+- **生成与多路检索加固(R1b #3/#8/#9)**:最终 executor 答案因长度截断(`done_reason=length`)时自动翻倍上限重试一次(≤1024,`MASE_LONG_MEMORY_LENGTH_RETRY=0` 可关,调用账本记录 `answer_truncated`);multipass 查询改写保留年份/数量/负号,临时失败不再写入永久缓存,截断 HyDE 保留关键词
+- **公开基准口径修正**:NoLiMa 32k 字面直接档(`ONLYDirect`)头条统一为 `60.71% (34/56)`(基线 `1.79%`)
 
 ### Removed
-- 56 个无入边文件(旧符号计数快照、launch-kit 发布草稿、面试/学习资料、历史 superpowers 计划与规格、一次性脚本),tracked 文件 700→644;`legacy_archive/` 保留,是否退役待用户决定
+- **仓库结构瘦身与历史文档归档**:移除 56 个零入边文件(旧符号计数快照 `tools_analysis.json`、10 份 launch-kit 草稿、5 份面试/学习笔记、20 份已落地的历史 superpowers 计划与规格、20 个一次性调试脚本);历史冲刺与 V2 早期文档迁入 `docs/archive/`;`legacy_archive/` 与根目录 18 个兼容 shim 保持不变
 
 ### 口径说明
-- 本轮没有任何准确率结果;L1/L2 是否采用只取决于预注册的 LoCoMo holdout。分数一律称"官方提示的本地代理评分",不是官方 GPT-4o 评分。详见 `docs/ACCURACY_R4_20261022.md`
+- R4 DEV 第一轮(5 臂轮转 100 题)诊断结果已记录于 `docs/ACCURACY_R4_20261022.md`:L1/L2 在本地 7B 上未达预注册门槛,保留为默认关闭研究开关;LoCoMo holdout 正式对比结果仍为 `PENDING_EXTERNAL`,本版不作新增准确率声明
 
 ## [0.18.0] — 2026-07-12 — 治理层读路径切换起步 + 千行判定函数拆分;NoLiMa 反字面档判定层产品化;多模态表格摄入/注入防御/L2 语义验证;写入时抽取全链路首次内生跑通
 
